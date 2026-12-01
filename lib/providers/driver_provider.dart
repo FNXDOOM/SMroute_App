@@ -92,6 +92,7 @@ class DriverProvider extends ChangeNotifier {
   // so new pending requests appear without a manual refresh. Failures keep
   // the last good list; the next tick retries.
   Timer? _boardPollTimer;
+  int _pollGeneration = 0;
   bool _isRefreshingBoard = false;
   static const Duration _boardPollInterval = Duration(seconds: 6);
 
@@ -338,6 +339,7 @@ class DriverProvider extends ChangeNotifier {
   void Function(RideRequestRecord ride)? onNewPendingRide;
 
   Future<void> load() async {
+    final generation = _pollGeneration;
     _isLoading = true;
     _error = null;
     notifyListeners();
@@ -363,8 +365,10 @@ class DriverProvider extends ChangeNotifier {
     }
     // First load succeeded or failed either way — start the cadence the
     // website uses so incoming requests show up unprompted.
-    _startBoardPolling();
-    _startPresenceHeartbeat();
+    if (!_disposed && generation == _pollGeneration) {
+      _startBoardPolling();
+      _startPresenceHeartbeat();
+    }
   }
 
   void selectVehicle(DriverVehicle vehicle) {
@@ -617,6 +621,7 @@ class DriverProvider extends ChangeNotifier {
   /// while its view is mounted, and an app-scoped provider must not poll
   /// forever in the background.
   void stopBoardPolling() {
+    _pollGeneration++;
     _boardPollTimer?.cancel();
     _boardPollTimer = null;
     _presenceTimer?.cancel();

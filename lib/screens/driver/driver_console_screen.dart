@@ -22,12 +22,15 @@ class DriverConsoleScreen extends StatefulWidget {
 }
 
 class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
+  DriverProvider? _driverProvider;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final provider = context.read<DriverProvider>();
+      _driverProvider = provider;
       // Website parity (DriverView.refreshRides): toast new incoming
       // requests as the polled board reveals them.
       provider.onNewPendingRide = (ride) {
@@ -51,7 +54,7 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
   void dispose() {
     // App-scoped provider: stop the board poll and drop the callback that
     // references this screen's context.
-    context.read<DriverProvider>().stopBoardPolling();
+    _driverProvider?.stopBoardPolling();
     super.dispose();
   }
 
