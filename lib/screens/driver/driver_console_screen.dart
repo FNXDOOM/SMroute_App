@@ -240,6 +240,18 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
                           color: AppColors.textSecondary,
                         ),
                       ),
+                    ] else if (!provider.isLoading) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        provider.vehicles.isEmpty
+                            ? 'No vehicles are available on this account. '
+                                  'Contact your dispatcher to register one.'
+                            : 'Select a vehicle using the button above before '
+                                  'going on duty or sharing your position.',
+                        style: AppType.small.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
                     ],
                     const SizedBox(height: AppSpacing.md),
                     Row(
@@ -282,6 +294,26 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
               ] else if (provider.assignedRoute != null) ...[
                 // A private ride's pooled route, drawn for context.
                 _AssignedRoutePanel(provider: provider),
+                const SizedBox(height: AppSpacing.xl),
+              ] else if (!provider.isLoading && provider.error == null) ...[
+                AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SectionLabel('Route map'),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text('No route assigned', style: AppType.title),
+                      const SizedBox(height: AppSpacing.xxs),
+                      Text(
+                        'Your route map and ordered stops will appear here '
+                        'when dispatch assigns a route to your vehicle.',
+                        style: AppType.small.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: AppSpacing.xl),
               ],
 

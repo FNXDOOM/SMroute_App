@@ -238,6 +238,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final firstName = context.select<AuthProvider, String>(
       (a) => a.currentUser?.firstName ?? 'Rider',
     );
+    final canDrive = context.select<AuthProvider, bool>(
+      (a) => a.currentUser?.canDrive ?? false,
+    );
     final notifCount = context.select<NotificationProvider, int>(
       (n) => n.unreadCount,
     );
@@ -354,6 +357,15 @@ class _HomeScreenState extends State<HomeScreen> {
                       AppSpacing.gutter,
                     ),
                     children: [
+                      if (canDrive) ...[
+                        AppButton(
+                          label: 'Open driver console',
+                          icon: AppIcons.vehicle,
+                          variant: AppButtonVariant.secondary,
+                          onPressed: () => _go('/driver'),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                      ],
                       // ── Active ride takes over the panel (site behaviour) ──
                       if (hasRide) ...[
                         _ActiveRidePanel(
