@@ -2,6 +2,8 @@ import 'package:clerk_flutter/clerk_flutter.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show LicenseEntryWithLineBreaks, LicenseRegistry;
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'config/app_env.dart';
@@ -24,9 +26,19 @@ import 'screens/inbox/inbox_screen.dart';
 import 'screens/payment/payment_screen.dart';
 import 'screens/trips/trips_screen.dart';
 import 'screens/profile/profile_screen.dart';
+import 'theme/app_icons.dart';
+import 'widgets/ui_kit.dart' show AppIcon;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    for (final name in ['Sans', 'Mono']) {
+      final license = await rootBundle.loadString(
+        'google_fonts/OFL-IBMPlex$name.txt',
+      );
+      yield LicenseEntryWithLineBreaks(['IBM Plex $name'], license);
+    }
+  });
 
   // Clerk is initialized eagerly so session tokens can be refreshed outside
   // the widget tree (app boot / session restore). Requires
@@ -205,19 +217,19 @@ class _BootstrapScreenState extends State<_BootstrapScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Brand mark — line icon on the site's black/white palette.
+              // Brand mark — the route glyph on a blue action tile.
               Container(
-                width: 52,
-                height: 52,
+                width: 56,
+                height: 56,
                 decoration: BoxDecoration(
-                  color: AppColors.paper,
+                  color: AppColors.action,
                   borderRadius: AppRadius.all(AppRadius.lg),
                 ),
                 alignment: Alignment.center,
-                child: const Icon(
-                  Icons.route,
-                  size: 26,
-                  color: AppColors.ink,
+                child: AppIcon(
+                  AppIcons.routeBold,
+                  size: 28,
+                  color: AppColors.onAction,
                 ),
               ),
               const SizedBox(height: 24),

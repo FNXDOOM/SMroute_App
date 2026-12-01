@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/carpool_stage.dart';
 import '../models/shared_route.dart';
 import '../providers/ride_provider.dart';
+import '../theme/app_icons.dart';
 import '../theme/app_theme.dart';
 import 'carpool_stage_stepper.dart';
 import 'carpool_stop_list.dart';
@@ -45,7 +46,7 @@ class CarpoolPassengerPanel extends StatelessWidget {
                 const SectionLabel('Your pickup stop'),
                 const SizedBox(height: AppSpacing.xs),
                 InfoRow(
-                  icon: Icons.directions_walk,
+                  icon: AppIcons.walk,
                   label: 'Walk to the assigned stop',
                   value: provider.pickupWalkMeters == null
                       ? '${stop.point.lat.toStringAsFixed(4)}, '
@@ -54,7 +55,7 @@ class CarpoolPassengerPanel extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.xxs),
                 InfoRow(
-                  icon: Icons.people_alt_outlined,
+                  icon: AppIcons.pool,
                   label: 'Riders on this carpool',
                   value: pickupStops == 1
                       ? '1 pickup stop'
@@ -66,7 +67,7 @@ class CarpoolPassengerPanel extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           AppButton(
             label: _confirmLabel(stage),
-            icon: Icons.check_circle_outline,
+            icon: AppIcons.checkCircle,
             loading: provider.isConfirmingPickupStop,
             onPressed:
                 provider.canConfirmPickupStop &&

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/ride_provider.dart';
+import '../theme/app_icons.dart';
 import '../theme/app_theme.dart';
 import 'ui_kit.dart';
 
@@ -23,10 +24,10 @@ class FarePaymentPanel extends StatelessWidget {
         AppButton(
           label: provider.paymentActionLabel,
           icon: paid
-              ? Icons.check_circle_outline
+              ? AppIcons.checkCircle
               : provider.paymentNeedsStatusCheck
-              ? Icons.refresh
-              : Icons.payment_outlined,
+              ? AppIcons.refresh
+              : AppIcons.payment,
           loading: provider.isPaying,
           onPressed:
               provider.isPaying ||

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/ui_kit.dart';
+import '../../theme/app_icons.dart';
 
 /// Create account — native counterpart of the website's Clerk sign-up card.
 /// Same structure as [LoginScreen] (brand, eyebrow, title, fields, one primary
@@ -84,7 +85,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       borderRadius: AppRadius.all(AppRadius.md),
                     ),
                     child: const Icon(
-                      Icons.route,
+                      AppIcons.route,
                       size: 18,
                       color: AppColors.ink,
                     ),
@@ -103,7 +104,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               // ── Headline ─────────────────────────────────────────────────
               const SectionLabel('Get started'),
               const SizedBox(height: AppSpacing.xs),
-              const Text('Create your account', style: AppType.pageTitle),
+              Text('Create your account', style: AppType.pageTitle),
               const SizedBox(height: AppSpacing.xs),
               Text(
                 'Sign up to book rides, track drivers live and manage trips.',
@@ -115,7 +116,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 label: 'Full name',
                 controller: _nameController,
                 hint: 'Your full name',
-                icon: Icons.person_outline,
+                icon: AppIcons.person,
                 keyboardType: TextInputType.name,
                 textInputAction: TextInputAction.next,
                 enabled: !auth.isLoading,
@@ -125,7 +126,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 label: 'Email',
                 controller: _emailController,
                 hint: 'you@example.com',
-                icon: Icons.mail_outline,
+                icon: AppIcons.mail,
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.next,
                 enabled: !auth.isLoading,
@@ -135,7 +136,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 label: 'Phone number',
                 controller: _phoneController,
                 hint: '+91 98765 43210',
-                icon: Icons.phone_outlined,
+                icon: AppIcons.phone,
                 keyboardType: TextInputType.phone,
                 textInputAction: TextInputAction.next,
                 enabled: !auth.isLoading,
@@ -145,7 +146,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 label: 'Password',
                 controller: _passwordController,
                 hint: 'At least 6 characters',
-                icon: Icons.lock_outline,
+                icon: AppIcons.lock,
                 obscure: true,
                 textInputAction: TextInputAction.done,
                 enabled: !auth.isLoading,

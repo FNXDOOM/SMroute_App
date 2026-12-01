@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/ui_kit.dart';
+import '../../theme/app_icons.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -80,7 +81,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       borderRadius: AppRadius.all(AppRadius.md),
                     ),
                     child: const Icon(
-                      Icons.route,
+                      AppIcons.route,
                       size: 18,
                       color: AppColors.ink,
                     ),
@@ -122,7 +123,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   label: 'Verification code',
                   controller: _codeController,
                   hint: '000000',
-                  icon: Icons.password_outlined,
+                  icon: AppIcons.password,
                   keyboardType: TextInputType.number,
                   maxLength: 6,
                   autofocus: true,
@@ -172,7 +173,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   label: 'Email',
                   controller: _emailController,
                   hint: 'you@example.com',
-                  icon: Icons.mail_outline,
+                  icon: AppIcons.mail,
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,
                 ),
@@ -181,7 +182,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   label: 'Password',
                   controller: _passwordController,
                   hint: 'Your password',
-                  icon: Icons.lock_outline,
+                  icon: AppIcons.lock,
                   obscure: true,
                   textInputAction: TextInputAction.done,
                   onSubmitted: (_) => _handleLogin(),

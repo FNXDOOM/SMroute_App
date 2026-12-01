@@ -2,66 +2,76 @@ import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
 /// ════════════════════════════════════════════════════════════════════════════
-/// SmartRoute design system — extracted from the website (source of truth).
+/// Smroute design system — "Blue Lane" (see DESIGN.md).
 ///
-/// References (do not invent new values):
-///   frontend/src/index.css      — tokens, typography scale, component recipes
-///   frontend/tailwind.config.js — "Strict Uber-inspired neutrals", radii,
-///                                 shadows, Inter font stack
-///   frontend/src/components/dashboard-shared.jsx — status/badge/empty states
+/// A cool, map-led instrument: deep navy ink, a pale blue canvas, one confident
+/// blue action colour, and a warm amber reserved for live trip state.
+/// Type is IBM Plex Sans / Plex Mono; icons are Lucide, supplied by callers.
 ///
-/// The website's language: pure black canvas, hairline #333 borders, #1F1F1F
-/// surfaces, white primary actions with black text, tight negative tracking,
-/// 6/8/12/16 radii, shadows only for floating surfaces. No gradients, no
-/// purple, no glassmorphism.
+/// Every screen composes these semantic tokens instead of raw colours, so the
+/// app can be re-themed without editing screens.
 /// ════════════════════════════════════════════════════════════════════════════
 
-/// Raw palette (`--color-*` in index.css).
+/// Blue Lane's light palette. Legacy ink/paper aliases remain for existing UI.
 class AppColors {
   AppColors._();
 
-  // Ink / paper
-  static const Color ink = Color(0xFF000000);
-  static const Color inkSoft = Color(0xFF111111);
-  static const Color inkSurface = Color(0xFF1F1F1F);
-  static const Color paper = Color(0xFFFFFFFF);
+  // Cool neutrals
+  static const Color canvas = Color(0xFFF2F5FB);
+  static const Color surface = Color(0xFFFFFFFF);
+  static const Color surfaceAlt = Color(0xFFE8EEF8);
+  static const Color line = Color(0xFFCBD5E6);
+  static const Color lineStrong = Color(0xFF788BAC);
 
-  // Neutral scale
-  static const Color gray50 = Color(0xFFF6F6F6);
-  static const Color gray100 = Color(0xFFEEEEEE);
-  static const Color gray200 = Color(0xFFE2E2E2);
-  static const Color gray300 = Color(0xFFD6D6D6);
-  static const Color gray400 = Color(0xFFAFAFAF);
-  static const Color gray500 = Color(0xFF8A8A8A);
-  static const Color gray600 = Color(0xFF6B6B6B);
-  static const Color gray700 = Color(0xFF545454);
-  static const Color gray800 = Color(0xFF333333);
-  static const Color gray900 = Color(0xFF1F1F1F);
+  // Text
+  static const Color paper = Color(0xFF111D3A);
+  static const Color muted = Color(0xFF465675);
+  static const Color subtle = Color(0xFF536582);
+  static const Color disabled = Color(0xFF71819B);
 
-  // Semantic accents
-  static const Color accent = Color(0xFF276EF1);
-  static const Color accentStrong = Color(0xFF1A5AD7);
-  static const Color error = Color(0xFFD93025);
-  static const Color warning = Color(0xFFF5A623);
+  // Brand / status
+  static const Color action = Color(0xFF213BB3);
+  static const Color actionStrong = Color(0xFF213BB3);
+  static const Color onAction = Color(0xFFFFFFFF);
+  static const Color onSignal = Color(0xFF111D3A);
+  static const Color route = Color(0xFF2A48C7);
+  static const Color signal = Color(0xFFF5AF58);
+  static const Color success = Color(0xFF187D54);
+  static const Color warning = Color(0xFF905007);
+  static const Color error = Color(0xFFB3261E);
 
-  // ── Dark theme semantics (site `.dark`) — the app's mode ──
-  static const Color bg = ink; // #000 canvas
-  static const Color surface = inkSurface; // #1F1F1F cards / fields
-  static const Color surfaceAlt = Color(0xFF2A2A2A); // nested rows, skeletons
-  static const Color border = gray800; // #333 hairline
-  static const Color borderStrong = gray700; // #545454
+  // ── Semantic aliases used across the app ──
+  static const Color bg = canvas;
+  static const Color ink = canvas;
+  static const Color inkSoft = canvas;
+  static const Color inkSurface = surface;
+  static const Color gray50 = paper;
+  static const Color gray100 = paper;
+  static const Color gray200 = muted;
+  static const Color gray300 = muted;
+  static const Color gray400 = muted;
+  static const Color gray500 = subtle;
+  static const Color gray600 = subtle;
+  static const Color gray700 = disabled;
+  static const Color gray800 = line;
+  static const Color gray900 = surfaceAlt;
+
+  static const Color accent = action;
+  static const Color accentStrong = actionStrong;
   static const Color textPrimary = paper;
-  static const Color textSecondary = gray400; // #AFAFAF muted
-  static const Color textSubtle = gray500; // #8A8A8A eyebrows / status
-  static const Color textDisabled = gray700; // #545454
-  static const Color readSurface = Color(0xFF161616); // read notifications
-  static const Color overlay = Color(0x99000000);
+  static const Color textSecondary = muted;
+  static const Color textSubtle = subtle;
+  static const Color textDisabled = disabled;
+  static const Color border = line;
+  static const Color borderStrong = lineStrong;
+  static const Color readSurface = Color(0xFFEDF1F8);
+  static const Color overlay = Color(0xB30A1222);
 
-  /// Translucent status tints (site: `border-[#276EF1]/25 bg-[#276EF1]/10`).
+  /// Translucent status tint.
   static Color tint(Color c, double alpha) => c.withValues(alpha: alpha);
 }
 
-/// Radii (`--radius-*`): 6 / 8 / 12 / 16 only.
+/// Radii. Controls 8px; panels/sheets 16px; pill only for status chips.
 class AppRadius {
   AppRadius._();
   static const double sm = 6;
@@ -71,7 +81,7 @@ class AppRadius {
   static const double pill = 999;
 
   static BorderRadius all(double r) => BorderRadius.circular(r);
-  static const BorderRadius card = BorderRadius.all(Radius.circular(lg));
+  static const BorderRadius card = BorderRadius.all(Radius.circular(xl));
   static const BorderRadius field = BorderRadius.all(Radius.circular(md));
   static const BorderRadius button = BorderRadius.all(Radius.circular(md));
   static const BorderRadius sheet = BorderRadius.vertical(
@@ -79,7 +89,7 @@ class AppRadius {
   );
 }
 
-/// Spacing scale — 4-based, matching the website's rhythm.
+/// 4-based spacing scale.
 class AppSpacing {
   AppSpacing._();
   static const double xxs = 4;
@@ -92,234 +102,155 @@ class AppSpacing {
   static const double xxxl = 48;
   static const double huge = 64;
 
-  /// Screen gutters (site: `uber-container` 16 → 32 → 48).
   static const double gutter = 20;
 }
 
-/// Shadows (`--shadow-*`) — floating surfaces only.
+/// One shadow approach: low, directional lift for floating surfaces only.
 class AppShadows {
   AppShadows._();
 
   static const List<BoxShadow> sm = [
-    BoxShadow(color: Color(0x14000000), blurRadius: 8, offset: Offset(0, 2)),
+    BoxShadow(color: Color(0x40070E1D), blurRadius: 10, offset: Offset(0, 3)),
   ];
   static const List<BoxShadow> md = [
-    BoxShadow(color: Color(0x1F000000), blurRadius: 24, offset: Offset(0, 8)),
+    BoxShadow(color: Color(0x4D070E1D), blurRadius: 22, offset: Offset(0, 8)),
   ];
-
-  /// Bottom-sheet lift used by the website's booking panel on mobile.
   static const List<BoxShadow> sheet = [
-    BoxShadow(color: Color(0x1F000000), blurRadius: 30, offset: Offset(0, -8)),
+    BoxShadow(color: Color(0x66070E1D), blurRadius: 28, offset: Offset(0, -8)),
   ];
   static const List<BoxShadow> none = [];
 }
 
-/// Motion — short, purposeful durations. Premium mobile UIs move fast: the
-/// site's transitions are 150–250ms with ease-out, never bouncy.
+/// Motion — short, purposeful, ease-out. No bounce or elastic curves.
 class AppMotion {
   AppMotion._();
 
-  /// Press / hover feedback, chips, icon buttons.
   static const Duration fast = Duration(milliseconds: 120);
-
-  /// State swaps, sheet content changes, expanding rows.
   static const Duration base = Duration(milliseconds: 180);
-
-  /// Page transitions and bottom-sheet presentation.
   static const Duration slow = Duration(milliseconds: 260);
-
-  /// Map camera moves (slightly slower — the map has visual mass).
   static const Duration map = Duration(milliseconds: 420);
 
-  /// Enter: decelerate. Exit: accelerate. Both ease-out-ish, no overshoot.
   static const Curve enter = Curves.easeOutCubic;
   static const Curve exit = Curves.easeInCubic;
   static const Curve move = Curves.easeInOutCubic;
 
-  /// Snap sizes for the map-first bottom sheet (collapsed / expanded).
   static const double sheetMin = 0.42;
   static const double sheetMid = 0.62;
   static const double sheetMax = 0.94;
 }
 
-/// Typography — Inter metrics (sizes / weights / tracking / line height).
+/// IBM Plex Sans / Plex Mono. Numbers get tabular figures so live ETAs and
+/// fares never jitter as they change.
 class AppType {
   AppType._();
 
-  /// `font-variant-numeric: tabular-nums` for prices, times, plates.
+  static const String fontFamily = 'IBM Plex Sans';
+  static const String monoFamily = 'IBM Plex Mono';
+
   static const List<FontFeature> tabular = [FontFeature.tabularFigures()];
 
-  /// `.uber-hero`
-  static const TextStyle hero = TextStyle(
-    fontSize: 42,
-    fontWeight: FontWeight.w700,
-    height: 1.08,
-    letterSpacing: -1.26, // -0.03em
-  );
+  static TextStyle _plex(
+    double size,
+    FontWeight weight,
+    double height,
+    double tracking,
+  ) =>
+      TextStyle(
+        fontFamily: fontFamily,
+        fontSize: size,
+        fontWeight: weight,
+        height: height,
+        letterSpacing: tracking,
+      );
 
-  /// `.uber-page-title`
-  static const TextStyle pageTitle = TextStyle(
-    fontSize: 30,
-    fontWeight: FontWeight.w700,
-    height: 1.1,
-    letterSpacing: -0.75, // -0.025em
-  );
+  static TextStyle get hero => _plex(42, FontWeight.w600, 1.08, -1.3);
+  static TextStyle get pageTitle => _plex(30, FontWeight.w600, 1.12, -0.75);
+  static TextStyle get sectionTitle => _plex(24, FontWeight.w600, 1.2, -0.5);
+  static TextStyle get panelTitle => _plex(29, FontWeight.w600, 1.14, -0.7);
+  static TextStyle get cardTitle => _plex(18, FontWeight.w600, 1.3, -0.18);
+  static TextStyle get title => _plex(17, FontWeight.w600, 1.3, -0.15);
+  static TextStyle get body =>
+      _plex(15, FontWeight.w400, 1.5, 0).copyWith(fontFeatures: tabular);
+  static TextStyle get bodyStrong => _plex(15, FontWeight.w600, 1.45, -0.1);
+  static TextStyle get small => _plex(14, FontWeight.w400, 1.5, 0);
+  static TextStyle get smallStrong => _plex(14, FontWeight.w600, 1.45, 0);
+  static TextStyle get caption => _plex(13, FontWeight.w400, 1.45, 0);
+  static TextStyle get label => _plex(13, FontWeight.w600, 1.3, 0.1);
+  static TextStyle get eyebrow => _plex(11, FontWeight.w600, 1.3, 0.9);
+  static TextStyle get badge => _plex(11, FontWeight.w600, 1.2, 0.7);
 
-  /// `.uber-section-title`
-  static const TextStyle sectionTitle = TextStyle(
-    fontSize: 24,
-    fontWeight: FontWeight.w600,
-    height: 1.2,
-    letterSpacing: -0.48, // -0.02em
-  );
+  /// Monospaced numeric data: fares, ETAs, plates, stop numbers.
+  static TextStyle get data => const TextStyle(
+        fontFamily: monoFamily,
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        height: 1.3,
+        letterSpacing: -0.2,
+        fontFeatures: tabular,
+      );
 
-  /// `text-[28px] font-bold tracking-[-0.02em]` (booking panel headline)
-  static const TextStyle panelTitle = TextStyle(
-    fontSize: 28,
-    fontWeight: FontWeight.w700,
-    height: 1.15,
-    letterSpacing: -0.56,
-  );
-
-  /// `.uber-card-title`
-  static const TextStyle cardTitle = TextStyle(
-    fontSize: 18,
-    fontWeight: FontWeight.w600,
-    height: 1.3,
-    letterSpacing: -0.18, // -0.01em
-  );
-
-  /// `text-[15px] font-semibold tracking-[-0.01em]`
-  static const TextStyle title = TextStyle(
-    fontSize: 15,
-    fontWeight: FontWeight.w600,
-    height: 1.3,
-    letterSpacing: -0.15,
-  );
-
-  /// `.uber-body` / body copy (site `font-size: 15px`)
-  static const TextStyle body = TextStyle(
-    fontSize: 15,
-    fontWeight: FontWeight.w400,
-    height: 1.5,
-  );
-
-  static const TextStyle bodyStrong = TextStyle(
-    fontSize: 15,
-    fontWeight: FontWeight.w600,
-    height: 1.5,
-  );
-
-  /// `.uber-small`
-  static const TextStyle small = TextStyle(
-    fontSize: 14,
-    fontWeight: FontWeight.w400,
-    height: 1.5,
-  );
-
-  static const TextStyle smallStrong = TextStyle(
-    fontSize: 14,
-    fontWeight: FontWeight.w600,
-    height: 1.45,
-  );
-
-  /// `.uber-caption`
-  static const TextStyle caption = TextStyle(
-    fontSize: 13,
-    fontWeight: FontWeight.w400,
-    height: 1.45,
-  );
-
-  /// Form labels (`text-[13px] font-semibold`)
-  static const TextStyle label = TextStyle(
-    fontSize: 13,
-    fontWeight: FontWeight.w600,
-    height: 1.3,
-  );
-
-  /// `.uber-eyebrow` / `.mob-section-label`
-  static const TextStyle eyebrow = TextStyle(
-    fontSize: 11,
-    fontWeight: FontWeight.w600,
-    height: 1.3,
-    letterSpacing: 0.88, // 0.08em
-  );
-
-  /// Status badge text (site: 10px / 600 / uppercase / 0.06em)
-  static const TextStyle badge = TextStyle(
-    fontSize: 10,
-    fontWeight: FontWeight.w600,
-    height: 1.2,
-    letterSpacing: 0.6,
-  );
-
-  /// Numeric data (prices, distance, plates).
-  static const TextStyle data = TextStyle(
-    fontSize: 15,
-    fontWeight: FontWeight.w700,
-    height: 1.3,
-    letterSpacing: -0.15,
-    fontFeatures: tabular,
-  );
+  static TextStyle get dataLarge => const TextStyle(
+        fontFamily: monoFamily,
+        fontSize: 24,
+        fontWeight: FontWeight.w600,
+        height: 1.15,
+        letterSpacing: -0.6,
+        fontFeatures: tabular,
+      );
 }
 
-/// Component recipes (`.uber-btn-*`, `.uber-field`, `.uber-card`).
+/// Component recipes.
 class AppDecor {
   AppDecor._();
 
-  /// `.uber-card` — #1F1F1F, 1px #333, 12px, 20/24 padding.
   static BoxDecoration card({bool elevated = false}) => BoxDecoration(
-    color: AppColors.surface,
-    borderRadius: AppRadius.card,
-    border: Border.all(color: AppColors.border),
-    boxShadow: elevated ? AppShadows.sm : null,
-  );
+        color: AppColors.surface,
+        borderRadius: AppRadius.card,
+        border: Border.all(color: AppColors.border),
+        boxShadow: elevated ? AppShadows.sm : null,
+      );
 
-  /// Emphasised card (site: `border-black dark:border-white` — active booking).
+  /// Selected card: weight and a bright border, not colour alone.
   static BoxDecoration cardEmphasis() => BoxDecoration(
-    color: AppColors.surface,
-    borderRadius: AppRadius.card,
-    border: Border.all(color: AppColors.paper, width: 1.25),
-  );
+        color: AppColors.surfaceAlt,
+        borderRadius: AppRadius.card,
+        border: Border.all(color: AppColors.action, width: 1.5),
+      );
 
-  /// `.uber-float` — floating panel: 16px, md shadow.
   static BoxDecoration floating({bool topOnly = false}) => BoxDecoration(
-    color: AppColors.surface,
-    borderRadius: topOnly ? AppRadius.sheet : AppRadius.all(AppRadius.xl),
-    border: topOnly
-        ? const Border(top: BorderSide(color: AppColors.border))
-        : Border.all(color: AppColors.border),
-    boxShadow: topOnly ? AppShadows.sheet : AppShadows.md,
-  );
+        color: AppColors.surface,
+        borderRadius: topOnly ? AppRadius.sheet : AppRadius.all(AppRadius.xl),
+        border: topOnly
+            ? const Border(top: BorderSide(color: AppColors.line))
+            : Border.all(color: AppColors.border),
+        boxShadow: topOnly ? AppShadows.sheet : AppShadows.md,
+      );
 
-  /// `.uber-field` — 52px, #1F1F1F, 1px #333, radius 8.
   static BoxDecoration field({bool focused = false}) => BoxDecoration(
-    color: AppColors.surface,
-    borderRadius: AppRadius.field,
-    border: Border.all(color: focused ? AppColors.paper : AppColors.border),
-  );
+        color: AppColors.surface,
+        borderRadius: AppRadius.field,
+        border: Border.all(
+          color: focused ? AppColors.action : AppColors.border,
+          width: focused ? 1.5 : 1,
+        ),
+      );
 
-  /// Outlined row with no fill (site: `rounded-xl border px-4 py-3`) — used for
-  /// toggles and lightweight option rows so they don't compete with cards.
   static BoxDecoration flatRow() => BoxDecoration(
-    borderRadius: AppRadius.all(AppRadius.lg),
-    border: Border.all(color: AppColors.border),
-  );
+        borderRadius: AppRadius.all(AppRadius.md),
+        border: Border.all(color: AppColors.border),
+      );
 
-  /// Nested info row (site: rounded-xl + border + #2A2A2A).
   static BoxDecoration infoRow() => BoxDecoration(
-    color: AppColors.surfaceAlt,
-    borderRadius: AppRadius.all(AppRadius.lg),
-    border: Border.all(color: AppColors.border),
-  );
+        color: AppColors.surfaceAlt,
+        borderRadius: AppRadius.all(AppRadius.md),
+        border: Border.all(color: AppColors.border),
+      );
 }
 
-/// ThemeData wiring so Material widgets inherit the website's language.
+/// ThemeData wiring. Preserves all public aliases so screens keep compiling.
 class AppTheme {
   AppTheme._();
 
-  /// ── Backward-compatible aliases (existing screens keep compiling while
-  ///    inheriting the corrected, website-faithful values) ──
   static const Color scaffoldBg = AppColors.bg;
   static const Color surfaceColor = AppColors.surface;
   static const Color accentBlue = AppColors.accent;
@@ -329,22 +260,21 @@ class AppTheme {
   static const Color textDisabled = AppColors.textDisabled;
   static const Color readNotifBg = AppColors.readSurface;
   static const Color borderColor = AppColors.border;
-  static const Color borderDark = AppColors.gray900;
+  static const Color borderDark = AppColors.lineStrong;
 
-  static const double radiusSm = AppRadius.md; // 8  (was 12)
-  static const double radiusMd = AppRadius.lg; // 12 (was 16)
-  static const double radiusLg = AppRadius.xl; // 16 (was 20)
-  static const double radiusXl = AppRadius.xl; // 16 (was 24)
+  static const double radiusSm = AppRadius.md;
+  static const double radiusMd = AppRadius.lg;
+  static const double radiusLg = AppRadius.xl;
+  static const double radiusXl = AppRadius.xl;
 
-  static const TextStyle headingLarge = AppType.pageTitle;
-  static const TextStyle headingMedium = AppType.sectionTitle;
-  static const TextStyle headingSmall = AppType.cardTitle;
-  static const TextStyle bodyRegular = AppType.body;
-  static const TextStyle bodySmall = AppType.caption;
-  static const TextStyle labelUppercase = AppType.eyebrow;
+  static TextStyle get headingLarge => AppType.pageTitle;
+  static TextStyle get headingMedium => AppType.sectionTitle;
+  static TextStyle get headingSmall => AppType.cardTitle;
+  static TextStyle get bodyRegular => AppType.body;
+  static TextStyle get bodySmall => AppType.caption;
+  static TextStyle get labelUppercase => AppType.eyebrow;
 
-  static TextTheme get textTheme =>
-      const TextTheme(
+  static TextTheme get textTheme => TextTheme(
         displayLarge: AppType.hero,
         displayMedium: AppType.pageTitle,
         displaySmall: AppType.panelTitle,
@@ -366,25 +296,21 @@ class AppTheme {
       );
 
   static ThemeData get dark {
-    const scheme = ColorScheme.dark(
-      primary: AppColors.paper, // site dark primary = white
-      onPrimary: AppColors.inkSoft,
-      secondary: AppColors.surfaceAlt,
-      onSecondary: AppColors.paper,
+    const scheme = ColorScheme.light(
+      primary: AppColors.action,
+      onPrimary: AppColors.onAction,
+      secondary: AppColors.signal,
+      onSecondary: AppColors.onSignal,
       surface: AppColors.surface,
-      onSurface: AppColors.textPrimary,
+      onSurface: AppColors.paper,
       error: AppColors.error,
-      onError: AppColors.paper,
+      onError: AppColors.canvas,
       outline: AppColors.border,
-      outlineVariant: AppColors.border,
+      outlineVariant: AppColors.line,
     );
 
     return ThemeData(
       useMaterial3: true,
-      // Native-feeling page transitions + gestures: Android 15 predictive
-      // back (swipe-from-edge previews the previous page), iOS interactive
-      // pop (drag the previous page in from the left edge). Both pop the
-      // real Navigator stack — no custom gesture code anywhere.
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: <TargetPlatform, PageTransitionsBuilder>{
           TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
@@ -392,12 +318,13 @@ class AppTheme {
           TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
         },
       ),
-      brightness: Brightness.dark,
+      brightness: Brightness.light,
       scaffoldBackgroundColor: AppColors.bg,
       canvasColor: AppColors.bg,
       colorScheme: scheme,
+      fontFamily: AppType.fontFamily,
       textTheme: textTheme,
-      fontFamilyFallback: const ['Roboto', 'Arial', 'Helvetica', 'sans-serif'],
+      fontFamilyFallback: const ['IBM Plex Sans', 'sans-serif'],
       dividerTheme: const DividerThemeData(
         color: AppColors.border,
         thickness: 1,
@@ -405,14 +332,14 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.surface,
+        fillColor: AppColors.surfaceAlt,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.md,
           vertical: AppSpacing.md,
         ),
-        hintStyle: const TextStyle(color: AppColors.textDisabled, fontSize: 15),
-        labelStyle: const TextStyle(color: AppColors.textSecondary),
-        errorStyle: const TextStyle(color: AppColors.error, fontSize: 13),
+        hintStyle: AppType.small.copyWith(color: AppColors.disabled),
+        labelStyle: AppType.small.copyWith(color: AppColors.muted),
+        errorStyle: AppType.caption.copyWith(color: AppColors.error),
         border: OutlineInputBorder(
           borderRadius: AppRadius.field,
           borderSide: const BorderSide(color: AppColors.border),
@@ -423,7 +350,7 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: AppRadius.field,
-          borderSide: const BorderSide(color: AppColors.paper, width: 1.25),
+          borderSide: const BorderSide(color: AppColors.action, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: AppRadius.field,
@@ -431,17 +358,15 @@ class AppTheme {
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: AppRadius.field,
-          borderSide: const BorderSide(color: AppColors.error, width: 1.25),
+          borderSide: const BorderSide(color: AppColors.error, width: 1.5),
         ),
       ),
-      // Primary action: white on black text (site `.dark .uber-btn-primary`),
-      // 48–52px tall, radius 8, 15–16px semibold.
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.paper,
-          foregroundColor: AppColors.inkSoft,
-          disabledBackgroundColor: AppColors.surfaceAlt,
-          disabledForegroundColor: AppColors.textDisabled,
+          backgroundColor: AppColors.action,
+          foregroundColor: AppColors.onAction,
+          disabledBackgroundColor: AppColors.lineStrong,
+          disabledForegroundColor: AppColors.canvas,
           elevation: 0,
           minimumSize: const Size(0, 52),
           padding: const EdgeInsets.symmetric(
@@ -449,50 +374,39 @@ class AppTheme {
             vertical: AppSpacing.sm,
           ),
           shape: const RoundedRectangleBorder(borderRadius: AppRadius.button),
-          textStyle: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-            letterSpacing: -0.15,
-          ),
+          textStyle: AppType.bodyStrong,
         ),
       ),
-      // Secondary: transparent, 1px #333, white text.
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           backgroundColor: Colors.transparent,
           foregroundColor: AppColors.paper,
-          disabledForegroundColor: AppColors.textDisabled,
+          disabledForegroundColor: AppColors.disabled,
           elevation: 0,
           minimumSize: const Size(0, 52),
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.xl,
             vertical: AppSpacing.sm,
           ),
-          side: const BorderSide(color: AppColors.border),
+          side: const BorderSide(color: AppColors.lineStrong),
           shape: const RoundedRectangleBorder(borderRadius: AppRadius.button),
-          textStyle: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-            letterSpacing: -0.15,
-          ),
+          textStyle: AppType.bodyStrong,
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: AppColors.paper,
-          disabledForegroundColor: AppColors.textDisabled,
+          foregroundColor: AppColors.actionStrong,
+          disabledForegroundColor: AppColors.disabled,
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.sm,
             vertical: AppSpacing.xs,
           ),
-          minimumSize: const Size(0, 40),
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(AppRadius.sm)),
-          ),
-          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          minimumSize: const Size(0, 44),
+          shape: const RoundedRectangleBorder(borderRadius: AppRadius.field),
+          textStyle: AppType.smallStrong,
         ),
       ),
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         backgroundColor: AppColors.bg,
         surfaceTintColor: Colors.transparent,
         foregroundColor: AppColors.paper,
@@ -500,15 +414,15 @@ class AppTheme {
         scrolledUnderElevation: 0,
         centerTitle: false,
         titleTextStyle: AppType.cardTitle,
-        iconTheme: IconThemeData(color: AppColors.paper, size: 20),
+        iconTheme: const IconThemeData(color: AppColors.paper, size: 20),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: AppColors.surface,
+        backgroundColor: AppColors.surfaceAlt,
         contentTextStyle: AppType.small.copyWith(color: AppColors.paper),
         behavior: SnackBarBehavior.floating,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: AppRadius.all(AppRadius.lg),
+          borderRadius: AppRadius.all(AppRadius.md),
           side: const BorderSide(color: AppColors.border),
         ),
       ),
@@ -517,7 +431,7 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         modalBackgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(borderRadius: AppRadius.sheet),
-        dragHandleColor: AppColors.gray300,
+        dragHandleColor: AppColors.lineStrong,
         showDragHandle: true,
       ),
       dialogTheme: DialogThemeData(
@@ -529,7 +443,7 @@ class AppTheme {
           side: const BorderSide(color: AppColors.border),
         ),
         titleTextStyle: AppType.cardTitle,
-        contentTextStyle: AppType.body.copyWith(color: AppColors.textSecondary),
+        contentTextStyle: AppType.body.copyWith(color: AppColors.muted),
       ),
       cardTheme: CardThemeData(
         color: AppColors.surface,
@@ -542,28 +456,28 @@ class AppTheme {
         ),
       ),
       progressIndicatorTheme: const ProgressIndicatorThemeData(
-        color: AppColors.paper,
+        color: AppColors.action,
         linearTrackColor: AppColors.surfaceAlt,
         circularTrackColor: AppColors.surfaceAlt,
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
-              ? AppColors.ink
-              : AppColors.gray400,
+              ? AppColors.action
+              : AppColors.subtle,
         ),
         trackColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
-              ? AppColors.paper
+              ? AppColors.lineStrong
               : AppColors.surfaceAlt,
         ),
         trackOutlineColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
-              ? AppColors.paper
+              ? AppColors.action
               : AppColors.border,
         ),
       ),
-      iconTheme: const IconThemeData(color: AppColors.textPrimary, size: 20),
+      iconTheme: const IconThemeData(color: AppColors.paper, size: 20),
       splashFactory: InkSparkle.splashFactory,
     );
   }

@@ -12,6 +12,7 @@ import '../../widgets/carpool_passenger_panel.dart';
 import '../../widgets/fare_payment_panel.dart';
 import '../../widgets/live_map.dart';
 import '../../widgets/ui_kit.dart';
+import '../../theme/app_icons.dart';
 
 /// Live ride tracking — the website's `TrackingView`, made map-first.
 ///
@@ -132,7 +133,7 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 EmptyState(
-                  icon: Icons.navigation_outlined,
+                  icon: AppIcons.navigation,
                   title: 'No active ride',
                   hint: 'Start a booking from Home to track it live here.',
                   action: AppButton(label: 'Back home', onPressed: _home),
@@ -213,7 +214,7 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
         topBar: Row(
           children: [
             IconSquareButton(
-              icon: Icons.arrow_back,
+              icon: AppIcons.back,
               tooltip: 'Back',
               onTap: () => Navigator.maybePop(context),
             ),
@@ -304,13 +305,13 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
                     ),
                     const SizedBox(height: AppSpacing.md),
                     InfoRow(
-                      icon: Icons.group_outlined,
+                      icon: AppIcons.pool,
                       label: 'Ride type',
                       value: ride.isShared ? 'Carpool' : 'Private ride',
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     InfoRow(
-                      icon: Icons.directions_car_outlined,
+                      icon: AppIcons.car,
                       label: 'Vehicle',
                       // Once assigned, a null vehicle is final (manual accept
                       // unlinks the vehicle record server-side).
@@ -330,7 +331,7 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
                         !provider.routeNeedsReoptimization) ...[
                       const SizedBox(height: AppSpacing.xs),
                       InfoRow(
-                        icon: Icons.route_outlined,
+                        icon: AppIcons.route,
                         label: 'Route estimate',
                         value:
                             '${_route!.distanceKm.toStringAsFixed(1)} km · '
@@ -340,7 +341,7 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
                     if (vehiclePosition != null) ...[
                       const SizedBox(height: AppSpacing.xs),
                       InfoRow(
-                        icon: Icons.my_location,
+                        icon: AppIcons.locate,
                         label: 'Vehicle position',
                         value: vehiclePosition,
                       ),

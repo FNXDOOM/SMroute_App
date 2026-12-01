@@ -11,6 +11,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/carpool_stop_list.dart';
 import '../../widgets/live_map.dart';
 import '../../widgets/ui_kit.dart';
+import '../../theme/app_icons.dart';
 
 /// Dedicated Carpool Run screen.
 ///
@@ -115,7 +116,7 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
               const SizedBox(height: AppSpacing.lg),
               if (route == null || !provider.hasCarpoolRun)
                 const EmptyState(
-                  icon: Icons.alt_route,
+                  icon: AppIcons.route,
                   title: 'No carpool run assigned',
                   hint:
                       'Go on duty and share your position so dispatch can '
@@ -131,7 +132,7 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
                   const SizedBox(height: AppSpacing.sm),
                   AppButton(
                     label: 'Accept run',
-                    icon: Icons.check_circle_outline,
+                    icon: AppIcons.checkCircle,
                     loading: provider.isBusy,
                     onPressed: provider.isBusy
                         ? null
@@ -179,7 +180,7 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
                 if (provider.nextStop != null) ...[
                   const SizedBox(height: AppSpacing.xs),
                   InfoRow(
-                    icon: Icons.timer_outlined,
+                    icon: AppIcons.clock,
                     label: 'ETA to next stop',
                     value: _eta(provider.nextStop!),
                   ),
@@ -226,7 +227,7 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
           ),
           const SizedBox(height: AppSpacing.sm),
           InfoRow(
-            icon: Icons.people_alt_outlined,
+            icon: AppIcons.people,
             label: 'Passengers',
             value:
                 '${provider.carpoolRiderCount} / ${provider.carpoolCapacity} passengers',
@@ -239,7 +240,7 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
           ),
           const SizedBox(height: AppSpacing.xxs),
           InfoRow(
-            icon: Icons.route_outlined,
+            icon: AppIcons.route,
             label: 'Route status',
             value: '${route.problem.toUpperCase()} · ${route.routeStatus}',
           ),
@@ -303,37 +304,37 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
       final (label, icon, action, success) = switch (stage) {
         CarpoolStage.assigned || CarpoolStage.driverAccepted => (
           'Start navigation',
-          Icons.navigation_outlined,
+          AppIcons.navigation,
           () => provider.announcePickup(next),
           'Notified rider #${next.id} you are on the way',
         ),
         CarpoolStage.driverArriving => (
           'Arrived at stop',
-          Icons.place_outlined,
+          AppIcons.pin,
           () => provider.markArrived(next),
           'Rider #${next.id} told you have arrived',
         ),
         CarpoolStage.pickupReady => (
           'Waiting for rider to confirm',
-          Icons.hourglass_empty,
+          AppIcons.hourglass,
           null,
           '',
         ),
         CarpoolStage.passengerConfirmed => (
           'Confirm passenger boarded',
-          Icons.person_add_alt_1_outlined,
+          AppIcons.personAdd,
           () => provider.confirmBoarded(next),
           'Rider #${next.id} is onboard',
         ),
         CarpoolStage.boarded => (
           'Start driving',
-          Icons.play_arrow,
+          AppIcons.play,
           () => provider.departCarpoolRun(),
           'On the way',
         ),
         CarpoolStage.inTransit => (
           'Confirm passenger dropped off',
-          Icons.person_remove_alt_1_outlined,
+          AppIcons.personRemove,
           () => provider.confirmDropoff(next),
           'Rider #${next.id} dropped off',
         ),
@@ -359,7 +360,7 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
       widgets.add(
         AppButton(
           label: 'Start driving',
-          icon: Icons.play_arrow,
+          icon: AppIcons.play,
           variant: AppButtonVariant.secondary,
           loading: busy,
           onPressed: busy
@@ -373,7 +374,7 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
     widgets.add(
       AppButton(
         label: 'Complete route',
-        icon: Icons.flag_outlined,
+        icon: AppIcons.flag,
         variant: AppButtonVariant.secondary,
         loading: busy,
         onPressed: busy || !allDropped

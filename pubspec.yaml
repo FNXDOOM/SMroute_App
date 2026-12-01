@@ -51,6 +51,7 @@ dependencies:
   latlong2: ^0.10.1
   geolocator: ^14.0.3
   razorpay_flutter: ^1.4.6
+  lucide_flutter: 1.84.0
 
 dev_dependencies:
   flutter_test:
@@ -74,6 +75,21 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # Blue Lane type: bundled so the UI renders identically offline and the app
+  # never depends on a runtime font download. Licenses are in google_fonts/.
+  assets:
+    - google_fonts/OFL-IBMPlexSans.txt
+    - google_fonts/OFL-IBMPlexMono.txt
+  fonts:
+    - family: IBM Plex Sans
+      fonts:
+        - asset: google_fonts/IBMPlexSans-Variable.ttf
+    - family: IBM Plex Mono
+      fonts:
+        - asset: google_fonts/IBMPlexMono-Regular.ttf
+        - asset: google_fonts/IBMPlexMono-SemiBold.ttf
+          weight: 600
 
   # To add assets to your application, add an assets section, like this:
   # assets:

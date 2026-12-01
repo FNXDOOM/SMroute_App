@@ -5,6 +5,7 @@ import '../../providers/auth_provider.dart';
 import '../../services/api_client.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/ui_kit.dart';
+import '../../theme/app_icons.dart';
 
 /// Driver application — the website's DriverApplyView on mobile: a licensed
 /// driver applies with their vehicle's plate (`POST /auth/driver/apply`).
@@ -89,7 +90,11 @@ class _DriverApplyScreenState extends State<DriverApplyScreen> {
             border: Border.all(color: AppColors.border),
           ),
           alignment: Alignment.center,
-          child: const Icon(Icons.check, size: 30, color: AppColors.paper),
+          child: AppIcon(
+            AppIcons.check,
+            size: 32,
+            color: AppColors.success,
+          ),
         ),
         const SizedBox(height: AppSpacing.lg),
         const SheetHeader(

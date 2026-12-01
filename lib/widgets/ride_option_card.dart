@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../models/ride_option.dart';
+import '../theme/app_icons.dart';
 import '../theme/app_theme.dart';
 
-/// Ride tier row — the website's `ride-tier` radio card: 12px radius, hairline
-/// border, 44px icon tile, name + "desc · eta · seats", bold tabular price.
-/// Selected state uses the site's black/white emphasis instead of an accent.
+/// Ride tier row — a compact, selectable tile with a Lucide glyph, tabular
+/// price, and a bright border when selected (colour is never the only signal).
 class RideOptionCard extends StatelessWidget {
   const RideOptionCard({
     super.key,
@@ -18,19 +18,19 @@ class RideOptionCard extends StatelessWidget {
   final bool isSelected;
   final VoidCallback onTap;
 
-  /// The backend's option IDs are the source of truth (see README.md);
-  /// map each to the closest line icon from the website's set.
+  /// Backend option IDs are the source of truth; each maps to one Lucide
+  /// glyph from the shared Blue Lane vocabulary.
   static IconData _iconFor(String id) {
     switch (id) {
       case 'swift-xl':
-        return Icons.group_outlined;
+        return AppIcons.pool;
       case 'swift-lux':
-        return Icons.workspace_premium_outlined;
+        return AppIcons.premium;
       case 'swift-moto':
-        return Icons.two_wheeler_outlined;
+        return AppIcons.moto;
       case 'swift-x':
       default:
-        return Icons.directions_car_outlined;
+        return AppIcons.car;
     }
   }
 
@@ -49,7 +49,7 @@ class RideOptionCard extends StatelessWidget {
               color: isSelected ? AppColors.surfaceAlt : Colors.transparent,
               borderRadius: AppRadius.all(AppRadius.lg),
               border: Border.all(
-                color: isSelected ? AppColors.paper : AppColors.border,
+                color: isSelected ? AppColors.action : AppColors.border,
               ),
               boxShadow: isSelected ? AppShadows.sm : null,
             ),
@@ -63,15 +63,15 @@ class RideOptionCard extends StatelessWidget {
                     height: 44,
                     decoration: BoxDecoration(
                       color: isSelected
-                          ? AppColors.paper
+                          ? AppColors.action
                           : AppColors.surfaceAlt,
                       borderRadius: AppRadius.all(AppRadius.md),
                     ),
                     child: Icon(
                       _iconFor(ride.id),
-                      size: 19,
+                      size: 21,
                       color: isSelected
-                          ? AppColors.ink
+                          ? AppColors.onAction
                           : AppColors.textSecondary,
                     ),
                   ),

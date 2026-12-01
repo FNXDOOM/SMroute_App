@@ -20,6 +20,7 @@ import '../../widgets/fare_payment_panel.dart';
 import '../../widgets/live_map.dart';
 import '../../widgets/ride_option_card.dart';
 import '../../widgets/ui_kit.dart';
+import '../../theme/app_icons.dart';
 
 /// Home — the website's booking surface, rebuilt map-first.
 ///
@@ -410,7 +411,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     value.text.isEmpty
                                     ? const SizedBox.shrink()
                                     : IconSquareButton(
-                                        icon: Icons.close,
+                                        icon: AppIcons.close,
                                         size: 36,
                                         tooltip: 'Clear',
                                         onTap: () {
@@ -426,7 +427,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                               const SizedBox(width: AppSpacing.xxs),
                               IconSquareButton(
-                                icon: Icons.map_outlined,
+                                icon: AppIcons.map,
                                 size: 36,
                                 tooltip: 'Choose on map',
                                 onTap: () => _openPicker('destination'),
@@ -548,7 +549,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 2),
-                                const Icon(Icons.chevron_right, size: 16),
+                                const AppIcon(AppIcons.forward, size: 18),
                               ],
                             ),
                           ),
@@ -560,7 +561,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       else if (provider.myRides.isEmpty)
                         const EmptyState(
                           compact: true,
-                          icon: Icons.trip_origin,
+                          icon: AppIcons.pickup,
                           title: 'No rides yet',
                           hint:
                               'Your recent bookings will appear here once you '
@@ -621,7 +622,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.sm),
             child: InfoRow(
-              icon: Icons.route_outlined,
+              icon: AppIcons.route,
               label: 'Route estimate',
               value:
                   '${estimate.distanceKm.toStringAsFixed(1)} km · '
@@ -705,7 +706,7 @@ class _MapTopBar extends StatelessWidget {
         ),
         const SizedBox(width: AppSpacing.xs),
         IconSquareButton(
-          icon: Icons.inbox_outlined,
+          icon: AppIcons.inbox,
           tooltip: 'Inbox',
           badgeCount: notifCount,
           onTap: onInbox,
@@ -759,7 +760,7 @@ class _PickupField extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             IconSquareButton(
-              icon: Icons.my_location,
+              icon: AppIcons.locate,
               size: 36,
               loading: locating,
               tooltip: 'Use GPS',
@@ -768,7 +769,7 @@ class _PickupField extends StatelessWidget {
             ),
             const SizedBox(width: AppSpacing.xxs),
             const Icon(
-              Icons.chevron_right,
+              AppIcons.forward,
               size: 18,
               color: AppColors.textSubtle,
             ),
@@ -884,8 +885,8 @@ class _ActiveRidePanel extends StatelessWidget {
                         children: [
                           Icon(
                             ride!.isShared
-                                ? Icons.group_outlined
-                                : Icons.person_outline,
+                                ? AppIcons.pool
+                                : AppIcons.person,
                             size: 14,
                             color: AppColors.textSecondary,
                           ),
@@ -976,7 +977,7 @@ class _ActiveRidePanel extends StatelessWidget {
           const SizedBox(height: AppSpacing.xs),
           AppButton(
             label: 'Track live',
-            icon: Icons.navigation_outlined,
+            icon: AppIcons.navigation,
             onPressed: onTrack,
           ),
           const SizedBox(height: AppSpacing.xs),

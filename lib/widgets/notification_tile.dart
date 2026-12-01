@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/notification_model.dart';
+import '../theme/app_icons.dart';
 import '../theme/app_theme.dart';
 
 /// Notification row in the website's language: hairline card, neutral
@@ -19,13 +20,13 @@ class NotificationTile extends StatelessWidget {
   static IconData _iconFor(NotificationType type) {
     switch (type) {
       case NotificationType.ride:
-        return Icons.directions_car_outlined;
+        return AppIcons.car;
       case NotificationType.promo:
-        return Icons.local_offer_outlined;
+        return AppIcons.offer;
       case NotificationType.payment:
-        return Icons.payments_outlined;
+        return AppIcons.payments;
       case NotificationType.system:
-        return Icons.info_outline;
+        return AppIcons.info;
     }
   }
 
@@ -59,8 +60,8 @@ class NotificationTile extends StatelessWidget {
                 ),
                 child: Icon(
                   _iconFor(notification.type),
-                  size: 18,
-                  color: isRead ? AppColors.textSubtle : AppColors.paper,
+                  size: 20,
+                  color: isRead ? AppColors.textSubtle : AppColors.actionStrong,
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),

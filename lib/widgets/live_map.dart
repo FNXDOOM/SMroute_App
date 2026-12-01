@@ -12,6 +12,7 @@ import '../services/geocoding_service.dart';
 import '../services/map_tiles.dart';
 import '../services/route_trace.dart';
 import '../theme/app_theme.dart';
+import '../theme/app_icons.dart';
 
 /// A vehicle position to draw on the map.
 class MapVehicle {
@@ -576,7 +577,7 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
               Polyline(
                 points: walkPoints,
                 strokeWidth: 3,
-                color: AppColors.accent,
+                color: AppColors.route,
               ),
             ],
           ),
@@ -621,7 +622,7 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
               Polyline(
                 points: routePoints,
                 strokeWidth: 4.5,
-                color: AppColors.paper,
+                color: AppColors.route,
               ),
             ],
           ),
@@ -714,7 +715,7 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        widget.segmentsMode ? Icons.timeline : Icons.route,
+                        widget.segmentsMode ? AppIcons.timeline : AppIcons.route,
                         size: 16,
                         color: AppColors.paper,
                       ),
@@ -755,7 +756,7 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
                           ),
                         )
                       : const Icon(
-                          Icons.my_location,
+                          AppIcons.locate,
                           size: 18,
                           color: AppColors.paper,
                         ),
@@ -824,13 +825,12 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
     ];
   }
 
-  /// Leg colors alternate between the palette's white and muted grey so
-  /// consecutive legs read as separate stretches of the same trip; the legs the
-  /// signed-in passenger rides use the app accent, which answers "where am I on
-  /// this route?" without adding a second color language.
+  /// Consecutive legs alternate blue and muted blue so they read as separate
+  /// stretches of the same trip. The signed-in passenger's legs use amber,
+  /// answering "where am I on this route?" without a second colour language.
   Color _segmentColor(int index) {
-    if (widget.mySegmentIndices.contains(index)) return AppColors.accent;
-    return index.isEven ? AppColors.paper : AppColors.gray400;
+    if (widget.mySegmentIndices.contains(index)) return AppColors.signal;
+    return index.isEven ? AppColors.route : AppColors.lineStrong;
   }
 }
 
@@ -850,8 +850,8 @@ class _StopMarker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final background = isMine ? AppColors.accent : AppColors.paper;
-    final foreground = isMine ? AppColors.paper : AppColors.ink;
+    final background = isMine ? AppColors.signal : AppColors.route;
+    final foreground = isMine ? AppColors.onSignal : AppColors.onAction;
     final decoration = rounded
         ? BoxDecoration(
             color: background,
@@ -891,7 +891,7 @@ class _PickupMarker extends StatelessWidget {
         width: 42,
         height: 42,
         decoration: BoxDecoration(
-          color: AppColors.tint(AppColors.paper, 0.18),
+          color: AppColors.tint(AppColors.route, 0.28),
           shape: BoxShape.circle,
         ),
         alignment: Alignment.center,
@@ -899,9 +899,9 @@ class _PickupMarker extends StatelessWidget {
           width: 15,
           height: 15,
           decoration: BoxDecoration(
-            color: AppColors.paper,
+            color: AppColors.route,
             shape: BoxShape.circle,
-            border: Border.all(color: AppColors.bg, width: 3),
+            border: Border.all(color: AppColors.paper, width: 3),
           ),
         ),
       ),
@@ -917,16 +917,16 @@ class _DestinationMarker extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.paper,
+        color: AppColors.signal,
         borderRadius: AppRadius.all(AppRadius.sm),
-        border: Border.all(color: AppColors.bg, width: 2.5),
+        border: Border.all(color: AppColors.paper, width: 2.5),
       ),
       alignment: Alignment.center,
       child: Container(
         width: 7,
         height: 7,
         decoration: BoxDecoration(
-          color: AppColors.bg,
+          color: AppColors.onSignal,
           borderRadius: AppRadius.all(2),
         ),
       ),
@@ -947,12 +947,16 @@ class _VehicleMarker extends StatelessWidget {
         width: 36,
         height: 36,
         decoration: BoxDecoration(
-          color: AppColors.paper,
+          color: AppColors.surface,
           borderRadius: AppRadius.all(AppRadius.md),
-          border: Border.all(color: AppColors.bg, width: 2),
+          border: Border.all(color: AppColors.route, width: 2),
           boxShadow: AppShadows.sm,
         ),
-        child: const Icon(Icons.directions_car, size: 17, color: AppColors.ink),
+        child: const Icon(
+          AppIcons.car,
+          size: 18,
+          color: AppColors.route,
+        ),
       ),
     );
   }

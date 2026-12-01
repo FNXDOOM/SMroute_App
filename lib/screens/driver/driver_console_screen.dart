@@ -8,6 +8,7 @@ import '../../providers/driver_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/live_map.dart';
 import '../../widgets/ui_kit.dart';
+import '../../theme/app_icons.dart';
 
 /// Driver console — the website's DriverView, translated to mobile:
 /// vehicle picker + duty toggle + GPS push on top, dispatch board (pending →
@@ -225,7 +226,7 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
                           ),
                         ),
                         IconSquareButton(
-                          icon: Icons.swap_horiz,
+                          icon: AppIcons.swap,
                           tooltip: 'Change vehicle',
                           onTap: _openVehiclePicker,
                         ),
@@ -255,7 +256,7 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
                         ),
                         const SizedBox(width: AppSpacing.xs),
                         IconSquareButton(
-                          icon: Icons.my_location,
+                          icon: AppIcons.locate,
                           tooltip: 'Update my position',
                           onTap: provider.isUpdatingLocation
                               ? null
@@ -306,7 +307,7 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
                 if (provider.normalActiveRides.isEmpty &&
                     provider.normalPendingRides.isEmpty)
                   const EmptyState(
-                    icon: Icons.assignment_outlined,
+                    icon: AppIcons.assignment,
                     title: 'No rides right now',
                     hint:
                         'New bookings appear here. Go on duty and share your '
@@ -407,13 +408,13 @@ class _AssignedRoutePanel extends StatelessWidget {
           const InfoRow(label: 'Navigation', value: 'Waiting for updated route')
         else if (next == null)
           const InfoRow(
-            icon: Icons.check_circle_outline,
+            icon: AppIcons.checkCircle,
             label: 'No stops left',
             value: 'Every ride on this route is done.',
           )
         else ...[
           InfoRow(
-            icon: Icons.navigation_outlined,
+            icon: AppIcons.navigation,
             label: 'Next stop',
             value:
                 'Stop ${next.stop.sequence + 1} · '
@@ -489,7 +490,7 @@ class _CarpoolRunEntry extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           AppButton(
             label: accepted ? 'Open Carpool Run' : 'Review & accept run',
-            icon: Icons.alt_route,
+            icon: AppIcons.route,
             onPressed: open,
           ),
         ],

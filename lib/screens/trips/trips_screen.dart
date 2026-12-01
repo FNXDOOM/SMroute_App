@@ -6,6 +6,7 @@ import '../../models/ride_stage.dart';
 import '../../providers/ride_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/ui_kit.dart';
+import '../../theme/app_icons.dart';
 
 /// Trips — the website's `TripsView` + `TripDetail`, on the app's flat list
 /// language (hairline rows, no card per trip) with a detail sheet.
@@ -85,7 +86,7 @@ class _TripsScreenState extends State<TripsScreen> {
                               ),
                               children: [
                                 EmptyState(
-                                  icon: Icons.trip_origin,
+                                  icon: AppIcons.pickup,
                                   title: 'No trips yet',
                                   hint:
                                       'Book your first ride from Home — it '
@@ -168,7 +169,7 @@ class _TripRow extends StatelessWidget {
           StatusBadge(status: ride.status),
           const SizedBox(width: AppSpacing.xxs),
           const Icon(
-            Icons.chevron_right,
+            AppIcons.forward,
             size: 18,
             color: AppColors.textSubtle,
           ),
@@ -254,7 +255,7 @@ class _TripDetailSheet extends StatelessWidget {
             if (isActiveRide && !RideStages.isTerminal(ride.status))
               AppButton(
                 label: 'Track live',
-                icon: Icons.navigation_outlined,
+                icon: AppIcons.navigation,
                 onPressed: () {
                   Navigator.pop(context);
                   Navigator.pushNamed(context, '/ride-confirm');

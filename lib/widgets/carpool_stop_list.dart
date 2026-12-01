@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_icons.dart';
 import '../theme/app_theme.dart';
 import 'ui_kit.dart';
 
@@ -65,7 +66,7 @@ class CarpoolStopList extends StatelessWidget {
   Widget build(BuildContext context) {
     if (rows.isEmpty) {
       return EmptyState(
-        icon: Icons.alt_route,
+        icon: AppIcons.route,
         title: 'Stops are being planned',
         hint: emptyHint ?? 'The ordered stops appear once the run is optimized.',
         compact: true,
@@ -114,17 +115,17 @@ class _StopRow extends StatelessWidget {
         width: 26,
         height: 26,
         decoration: BoxDecoration(
-          color: accent ? AppColors.accent : AppColors.surfaceAlt,
+          color: accent ? AppColors.signal : AppColors.surfaceAlt,
           shape: BoxShape.circle,
           border: Border.all(
-            color: accent ? AppColors.accent : AppColors.border,
+            color: accent ? AppColors.signal : AppColors.border,
           ),
         ),
         alignment: Alignment.center,
         child: Text(
           '${row.sequence + 1}',
           style: AppType.badge.copyWith(
-            color: accent ? AppColors.paper : AppColors.gray200,
+            color: accent ? AppColors.onSignal : AppColors.muted,
           ),
         ),
       ),

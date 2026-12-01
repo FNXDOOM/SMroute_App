@@ -462,8 +462,8 @@ void main() {
       await _pumpMap(tester, route: route, segmentsMode: true, onToggle: () {});
       final colors = _polylineColors(tester);
 
-      expect(colors.where((color) => color == AppColors.accent).length, 1);
-      expect(colors.where((color) => color == AppColors.paper).length, greaterThan(1));
+      expect(colors.where((color) => color == AppColors.signal).length, 1);
+      expect(colors.where((color) => color == AppColors.route).length, greaterThan(1));
     });
   });
 
@@ -707,13 +707,15 @@ void main() {
         nextStopSequence: 1,
       );
 
-      expect(_stopLabelColor(tester, '1'), AppColors.ink);
-      expect(_stopLabelColor(tester, '2'), AppColors.paper);
-      expect(_stopLabelColor(tester, '3'), AppColors.ink);
+      // The next stop is the amber signal marker with dark ink on it; other
+      // stops are blue route pins with dark ink on them.
+      expect(_stopLabelColor(tester, '1'), AppColors.onAction);
+      expect(_stopLabelColor(tester, '2'), AppColors.onSignal);
+      expect(_stopLabelColor(tester, '3'), AppColors.onAction);
 
-      // No callout: every pin keeps the neutral treatment.
+      // No callout: every pin keeps its neutral treatment.
       await _pumpMap(tester, route: route, segmentsMode: true, onToggle: () {});
-      expect(_stopLabelColor(tester, '2'), AppColors.ink);
+      expect(_stopLabelColor(tester, '2'), AppColors.onAction);
     });
   });
 }

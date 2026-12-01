@@ -7,6 +7,7 @@ import '../../providers/payment_provider.dart';
 import '../../providers/ride_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/ui_kit.dart';
+import '../../theme/app_icons.dart';
 
 /// Profile — the website's `ProfileView`: avatar, name, email, role badge, then
 /// editable name + phone with a single Save action (email is owned by the
@@ -238,7 +239,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     const SizedBox(height: AppSpacing.lg),
                     AppButton(
                       label: _saved ? 'Saved' : 'Save changes',
-                      icon: _saved ? Icons.check : null,
+                      icon: _saved ? AppIcons.check : null,
                       loading: _saving,
                       onPressed: _save,
                     ),
@@ -266,8 +267,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       child: Icon(
                         isDriver
-                            ? Icons.local_shipping_outlined
-                            : Icons.directions_car_outlined,
+                            ? AppIcons.vehicle
+                            : AppIcons.car,
                         size: 18,
                         color: AppColors.textSecondary,
                       ),
@@ -275,7 +276,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     trailing: driverRoute == null
                         ? const SizedBox.shrink()
                         : const Icon(
-                            Icons.chevron_right,
+                            AppIcons.forward,
                             size: 18,
                             color: AppColors.textSubtle,
                           ),
@@ -305,13 +306,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         borderRadius: AppRadius.all(AppRadius.md),
                       ),
                       child: const Icon(
-                        Icons.receipt_long_outlined,
+                        AppIcons.trips,
                         size: 18,
                         color: AppColors.textSecondary,
                       ),
                     ),
                     trailing: const Icon(
-                      Icons.chevron_right,
+                      AppIcons.forward,
                       size: 18,
                       color: AppColors.textSubtle,
                     ),
@@ -324,7 +325,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 label: 'Sign out',
                 variant: AppButtonVariant.secondary,
                 destructive: true,
-                icon: Icons.logout,
+                icon: AppIcons.login,
                 onPressed: _confirmSignOut,
               ),
               const SizedBox(height: AppSpacing.xl),

@@ -1,6 +1,21 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_icons.dart';
 import '../theme/app_theme.dart';
+
+/// Renders a shared icon token with the theme's stroke and colour.
+class AppIcon extends StatelessWidget {
+  const AppIcon(this.icon, {super.key, this.size = 20, this.color});
+
+  final IconData? icon;
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => icon == null
+      ? const SizedBox.shrink()
+      : Icon(icon, size: size, color: color);
+}
 
 /// ════════════════════════════════════════════════════════════════════════════
 /// Reusable components mirroring the website's recipes (index.css +
@@ -122,7 +137,7 @@ class AppButton extends StatelessWidget {
             child: CircularProgressIndicator(
               strokeWidth: 2,
               color: variant == AppButtonVariant.primary
-                  ? AppColors.ink
+                  ? AppColors.onAction
                   : AppColors.paper,
             ),
           ),
@@ -137,7 +152,7 @@ class AppButton extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 16),
+        AppIcon(icon, size: 18),
         const SizedBox(width: AppSpacing.xs),
         Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
       ],
@@ -236,7 +251,11 @@ class AppField extends StatelessWidget {
                       left: AppSpacing.md,
                       right: AppSpacing.sm,
                     ),
-                    child: Icon(icon, size: 18, color: AppColors.textSecondary),
+                    child: AppIcon(
+                      icon,
+                      size: 20,
+                      color: AppColors.textSecondary,
+                    ),
                   ),
             prefixIconConstraints: const BoxConstraints(minWidth: 0),
             suffixIcon: trailing,
@@ -361,7 +380,7 @@ class PageHeader extends StatelessWidget {
         if (onBack != null) ...[
           TextButton.icon(
             onPressed: onBack,
-            icon: const Icon(Icons.arrow_back, size: 16),
+            icon: const AppIcon(AppIcons.back, size: 18),
             label: Text(backLabel),
             style: TextButton.styleFrom(
               padding: const EdgeInsets.symmetric(
@@ -875,7 +894,7 @@ class IconSquareButton extends StatelessWidget {
                 child: CircularProgressIndicator(strokeWidth: 2, color: fg),
               )
             else
-              Icon(icon, size: size * 0.44, color: fg),
+              AppIcon(icon, size: size * 0.48, color: fg),
             if (badgeCount > 0)
               Positioned(
                 top: size * 0.17,
@@ -944,9 +963,9 @@ class _PressableScaleState extends State<PressableScale> {
   }
 }
 
-/// The website's pickup / drop-off identity: a white dot and a white square,
-/// connected by a hairline. Reproduced everywhere places are listed so the
-/// two ends of a trip are instantly recognisable.
+/// Blue Lane pickup / drop-off identity: a blue ring and an amber square.
+/// The same markers appear on the map and in every place list so the two ends
+/// of a trip are recognisable without reading labels.
 enum PlaceMarker { dot, square }
 
 /// 52px place field row — leading marker, inline input, trailing action.
@@ -1062,9 +1081,9 @@ class PlaceMark extends StatelessWidget {
             width: size * 0.62,
             height: size * 0.62,
             decoration: BoxDecoration(
-              color: AppColors.paper,
+              color: AppColors.route,
               shape: BoxShape.circle,
-              border: Border.all(color: AppColors.bg, width: 2),
+              border: Border.all(color: AppColors.paper, width: 2),
             ),
           ),
         ),
@@ -1078,9 +1097,9 @@ class PlaceMark extends StatelessWidget {
           width: size * 0.66,
           height: size * 0.66,
           decoration: BoxDecoration(
-            color: AppColors.paper,
+            color: AppColors.signal,
             borderRadius: AppRadius.all(AppRadius.sm - 4),
-            border: Border.all(color: AppColors.bg, width: 2),
+            border: Border.all(color: AppColors.paper, width: 2),
           ),
         ),
       ),
@@ -1161,7 +1180,7 @@ class PlaceSuggestionTile extends StatelessWidget {
     required this.title,
     this.subtitle,
     required this.onTap,
-    this.icon = Icons.place_outlined,
+    this.icon = AppIcons.pin,
   });
 
   final String title;
@@ -1518,7 +1537,7 @@ class RideStageStepper extends StatelessWidget {
                     alignment: Alignment.center,
                     child: passed && !current
                         ? const Icon(
-                            Icons.check,
+                            AppIcons.check,
                             size: 12,
                             color: AppColors.ink,
                           )

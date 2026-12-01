@@ -7,6 +7,7 @@ import '../../services/location_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/live_map.dart';
 import '../../widgets/ui_kit.dart';
+import '../../theme/app_icons.dart';
 
 /// Full-screen location picker — the mobile translation of the website's
 /// "Choose on map" mode (`mapPickupMode`) and the pickup/destination fields.
@@ -211,7 +212,7 @@ class _RideSelectScreenState extends State<RideSelectScreen> {
         topBar: Row(
           children: [
             IconSquareButton(
-              icon: Icons.arrow_back,
+              icon: AppIcons.back,
               tooltip: 'Back',
               onTap: () => Navigator.maybePop(context),
             ),
@@ -226,7 +227,7 @@ class _RideSelectScreenState extends State<RideSelectScreen> {
                 onChanged: _search,
                 onSubmitted: (_) => _searchExact(),
                 trailing: IconSquareButton(
-                  icon: Icons.search,
+                  icon: AppIcons.search,
                   size: 36,
                   tooltip: 'Search',
                   onTap: _searchExact,
@@ -297,7 +298,7 @@ class _RideSelectScreenState extends State<RideSelectScreen> {
                       label: _isPickup
                           ? 'Confirm pickup'
                           : 'Confirm destination',
-                      icon: Icons.check,
+                      icon: AppIcons.check,
                       onPressed: _point == null ? null : _confirm,
                     ),
                     if (_isPickup) ...[
@@ -305,7 +306,7 @@ class _RideSelectScreenState extends State<RideSelectScreen> {
                       AppButton(
                         label: 'Use my current location',
                         variant: AppButtonVariant.secondary,
-                        icon: Icons.my_location,
+                        icon: AppIcons.locate,
                         loading: _gpsLoading,
                         onPressed: _useGps,
                       ),

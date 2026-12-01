@@ -5,6 +5,7 @@ import '../../models/payment_transaction.dart';
 import '../../providers/payment_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/ui_kit.dart';
+import '../../theme/app_icons.dart';
 
 /// Payment screen backed by the existing backend's payment history
 /// (`GET /payments/mine`). The backend has NO wallet and NO stored-card
@@ -109,7 +110,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                     }
                     if (provider.transactions.isEmpty) {
                       return const EmptyState(
-                        icon: Icons.receipt_long_outlined,
+                        icon: AppIcons.trips,
                         title: 'No payments yet',
                         hint:
                             'Your ride fares will appear here once you pay for '

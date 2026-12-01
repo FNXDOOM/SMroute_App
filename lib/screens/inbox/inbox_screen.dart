@@ -5,6 +5,7 @@ import '../../providers/notification_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/notification_tile.dart';
 import '../../widgets/ui_kit.dart';
+import '../../theme/app_icons.dart';
 
 /// Inbox — the website's `InboxView`: title + unread count, "Mark all read"
 /// while anything is unread, flat notification rows, and an intentional empty
@@ -67,7 +68,7 @@ class _InboxScreenState extends State<InboxScreen> {
                 actions: unread > 0
                     ? TextButton.icon(
                         onPressed: provider.markAllRead,
-                        icon: const Icon(Icons.done_all, size: 16),
+                        icon: const AppIcon(AppIcons.doneAll, size: 18),
                         label: const Text('Mark all read'),
                         style: TextButton.styleFrom(
                           foregroundColor: AppColors.textSecondary,
@@ -114,7 +115,7 @@ class _InboxScreenState extends State<InboxScreen> {
                               ),
                               children: [
                                 EmptyState(
-                                  icon: Icons.inbox_outlined,
+                                  icon: AppIcons.inbox,
                                   title: provider.error != null
                                       ? 'Unable to load notifications'
                                       : "You're all caught up",
