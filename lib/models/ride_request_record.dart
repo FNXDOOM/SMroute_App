@@ -8,6 +8,7 @@ class RideRequestRecord {
   final String? h3Index;
   final int? clusterId;
   final int? virtualStopId;
+  final int? assignedVehicleId;
 
   /// Whether this ride is a carpool (pooled with other riders) or a private
   /// ride. The booking choice the backend echoes back; defaults to shared.
@@ -35,6 +36,7 @@ class RideRequestRecord {
     this.h3Index,
     this.clusterId,
     this.virtualStopId,
+    this.assignedVehicleId,
     this.isShared = true,
     this.carpoolStatus,
     this.requestTime,
@@ -58,6 +60,7 @@ class RideRequestRecord {
       h3Index: h3Index,
       clusterId: clusterId,
       virtualStopId: virtualStopId,
+      assignedVehicleId: assignedVehicleId,
       isShared: isShared,
       carpoolStatus: carpoolStatus,
       requestTime: requestTime,
@@ -98,6 +101,9 @@ class RideRequestRecord {
       virtualStopId: json['virtual_stop_id'] == null
           ? null
           : int.tryParse(json['virtual_stop_id'].toString()),
+      assignedVehicleId: json['assigned_vehicle_id'] == null
+          ? null
+          : int.tryParse(json['assigned_vehicle_id'].toString()),
       isShared: json['is_shared'] == null
           ? true
           : json['is_shared'].toString() == 'true',

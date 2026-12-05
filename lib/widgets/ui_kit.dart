@@ -285,38 +285,69 @@ class StatusBadge extends StatelessWidget {
     final key = status.toLowerCase();
     final label = status.replaceAll('_', ' ').toUpperCase();
 
-    // Solid black-on-white for in-motion states (site: assigned/arriving/
-    // in_progress/en_route).
-    const solid = {'assigned', 'arriving', 'in_progress', 'en_route'};
-    final completed = {
+    const inMotion = {
+      'assigned',
+      'arriving',
+      'in_progress',
+      'en_route',
+      'driver_arriving',
+      'in_transit',
+      'boarded',
+      'pickup_ready',
+      'ready_for_pickup',
+    };
+    const positive = {
       'completed',
       'solved',
       'active',
       'paid',
       'success',
       'paid_out',
+      'accepted',
+      'verified',
+      'driver_accepted',
+      'dropped_off',
     };
-    final failed = {'cancelled', 'canceled', 'offline', 'failed', 'rejected'};
+    const warning = {
+      'needs_reoptimization',
+      'refunded',
+      'reconciliation_required',
+      'pending_verification',
+    };
+    const failed = {
+      'cancelled',
+      'canceled',
+      'offline',
+      'failed',
+      'rejected',
+      'suspended',
+    };
 
     late final Color bg;
     late final Color fg;
     late final Color borderColor;
+    var showLiveDot = false;
 
-    if (solid.contains(key)) {
-      bg = AppColors.paper;
-      fg = AppColors.ink;
+    if (inMotion.contains(key)) {
+      bg = AppColors.action;
+      fg = AppColors.onAction;
       borderColor = Colors.transparent;
-    } else if (completed.contains(key)) {
-      bg = AppColors.tint(AppColors.accent, 0.10);
-      fg = AppColors.accent;
-      borderColor = AppColors.tint(AppColors.accent, 0.25);
+      showLiveDot = true;
+    } else if (positive.contains(key)) {
+      bg = AppColors.tint(AppColors.success, 0.11);
+      fg = AppColors.success;
+      borderColor = AppColors.tint(AppColors.success, 0.28);
+    } else if (warning.contains(key)) {
+      bg = AppColors.tint(AppColors.warning, 0.10);
+      fg = AppColors.warning;
+      borderColor = AppColors.tint(AppColors.warning, 0.28);
     } else if (failed.contains(key)) {
       bg = AppColors.tint(AppColors.error, 0.10);
       fg = AppColors.error;
       borderColor = AppColors.tint(AppColors.error, 0.25);
-    } else if (key == 'pending' || key == 'clustered') {
+    } else if (key == 'pending' || key == 'clustered' || key == 'created') {
       bg = AppColors.surfaceAlt;
-      fg = AppColors.gray200;
+      fg = AppColors.textSecondary;
       borderColor = AppColors.border;
     } else {
       bg = Colors.transparent;
@@ -326,15 +357,31 @@ class StatusBadge extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.xs + 1,
-        vertical: 3,
+        horizontal: AppSpacing.xs + 2,
+        vertical: 4,
       ),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: AppRadius.all(AppRadius.sm),
         border: Border.all(color: borderColor),
       ),
-      child: Text(label, style: AppType.badge.copyWith(color: fg)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (showLiveDot) ...[
+            Container(
+              width: 6,
+              height: 6,
+              decoration: const BoxDecoration(
+                color: AppColors.signal,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 5),
+          ],
+          Text(label, style: AppType.badge.copyWith(color: fg)),
+        ],
+      ),
     );
   }
 }
@@ -576,11 +623,20 @@ class InfoRow extends StatelessWidget {
   }
 }
 
-/// Inline error banner (site: `border-error/25 bg-error/10 text-error`).
-class ErrorBanner extends StatelessWidget {
-  const ErrorBanner({super.key, required this.message});
+/// Inline status/feedback banner.
+class StatusBanner extends StatelessWidget {
+  const StatusBanner({
+    super.key,
+    required this.message,
+    this.tone = AppColors.action,
+    this.icon,
+    this.trailing,
+  });
 
   final String message;
+  final Color tone;
+  final IconData? icon;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -588,17 +644,115 @@ class ErrorBanner extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.sm,
-        vertical: AppSpacing.xs,
+        vertical: AppSpacing.xs + 2,
+      ),
+      decoration: AppDecor.softBanner(tone),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (icon != null) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(icon, size: 16, color: tone),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+          ],
+          Expanded(
+            child: Text(
+              message,
+              style: AppType.caption.copyWith(
+                color: tone,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: AppSpacing.xs),
+            trailing!,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Compact stat block with a label and tabular mono figure.
+class MetricTile extends StatelessWidget {
+  const MetricTile({
+    super.key,
+    required this.label,
+    required this.value,
+    this.icon,
+    this.accent,
+  });
+
+  final String label;
+  final String value;
+  final IconData? icon;
+  final Color? accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: AppSpacing.sm,
       ),
       decoration: BoxDecoration(
-        color: AppColors.tint(AppColors.error, 0.10),
-        borderRadius: AppRadius.all(AppRadius.md),
-        border: Border.all(color: AppColors.tint(AppColors.error, 0.25)),
+        color: AppColors.surface,
+        borderRadius: AppRadius.all(AppRadius.lg),
+        border: Border.all(color: AppColors.border),
       ),
-      child: Text(
-        message,
-        style: AppType.caption.copyWith(color: AppColors.error),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 13, color: accent ?? AppColors.textSecondary),
+                const SizedBox(width: 4),
+              ],
+              Expanded(
+                child: Text(
+                  label.toUpperCase(),
+                  style: AppType.eyebrow.copyWith(
+                    fontSize: 10,
+                    color: AppColors.textSubtle,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xxs),
+          Text(
+            value,
+            style: AppType.data.copyWith(
+              fontSize: 17,
+              color: accent ?? AppColors.textPrimary,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
       ),
+    );
+  }
+}
+
+/// Inline error banner.
+class ErrorBanner extends StatelessWidget {
+  const ErrorBanner({super.key, required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return StatusBanner(
+      message: message,
+      tone: AppColors.error,
+      icon: AppIcons.info,
     );
   }
 }
@@ -1350,6 +1504,7 @@ class SegmentedTabs extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surfaceAlt,
         borderRadius: AppRadius.all(AppRadius.md),
+        border: Border.all(color: AppColors.border),
       ),
       child: expand
           ? Row(children: [for (final item in items) Expanded(child: item)])
@@ -1387,8 +1542,17 @@ class _Tab extends StatelessWidget {
           vertical: AppSpacing.xs + 1,
         ),
         decoration: BoxDecoration(
-          color: active ? AppColors.paper : Colors.transparent,
+          color: active ? AppColors.surface : Colors.transparent,
           borderRadius: AppRadius.all(AppRadius.sm),
+          boxShadow: active
+              ? const [
+                  BoxShadow(
+                    color: Color(0x14111D3A),
+                    blurRadius: 6,
+                    offset: Offset(0, 2),
+                  ),
+                ]
+              : null,
         ),
         alignment: Alignment.center,
         child: Text(
@@ -1396,7 +1560,8 @@ class _Tab extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: AppType.label.copyWith(
-            color: active ? AppColors.ink : AppColors.textSecondary,
+            color: active ? AppColors.action : AppColors.textSecondary,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w600,
           ),
         ),
       ),
@@ -1404,8 +1569,7 @@ class _Tab extends StatelessWidget {
   }
 }
 
-/// Selectable chip — site recipe (`rounded-full border`, selected = white on
-/// black). Used for feedback tags and filters.
+/// Selectable chip — Blue Lane pill.
 class AppChip extends StatelessWidget {
   const AppChip({
     super.key,
@@ -1430,16 +1594,16 @@ class AppChip extends StatelessWidget {
           vertical: AppSpacing.xs + 1,
         ),
         decoration: BoxDecoration(
-          color: selected ? AppColors.paper : Colors.transparent,
+          color: selected ? AppColors.action : AppColors.surface,
           borderRadius: AppRadius.all(AppRadius.pill),
           border: Border.all(
-            color: selected ? AppColors.paper : AppColors.border,
+            color: selected ? AppColors.action : AppColors.border,
           ),
         ),
         child: Text(
           label,
           style: AppType.caption.copyWith(
-            color: selected ? AppColors.ink : AppColors.textSecondary,
+            color: selected ? AppColors.onAction : AppColors.textSecondary,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -1508,7 +1672,7 @@ class RideStageStepper extends StatelessWidget {
             value: progress,
             minHeight: 6,
             backgroundColor: AppColors.surfaceAlt,
-            valueColor: const AlwaysStoppedAnimation<Color>(AppColors.paper),
+            valueColor: const AlwaysStoppedAnimation<Color>(AppColors.action),
           ),
         ),
         const SizedBox(height: AppSpacing.sm),
@@ -1516,30 +1680,41 @@ class RideStageStepper extends StatelessWidget {
           children: List.generate(stages.length, (i) {
             final passed = currentIndex >= i;
             final current = currentIndex == i;
-            final circleColor = passed ? AppColors.paper : AppColors.surfaceAlt;
-            final textColor = passed ? AppColors.ink : AppColors.textSubtle;
+            final completedDone = passed && !current;
+            final circleColor = current
+                ? AppColors.action
+                : completedDone
+                ? AppColors.success
+                : AppColors.surfaceAlt;
+            final textColor = passed
+                ? AppColors.onAction
+                : AppColors.textSubtle;
             return Expanded(
               child: Column(
                 children: [
                   Container(
-                    width: 24,
-                    height: 24,
+                    width: 26,
+                    height: 26,
                     decoration: BoxDecoration(
                       color: circleColor,
                       shape: BoxShape.circle,
                       border: current
                           ? Border.all(
-                              color: AppColors.tint(AppColors.paper, 0.3),
-                              width: 2,
+                              color: AppColors.tint(AppColors.action, 0.28),
+                              width: 3,
                             )
-                          : null,
+                          : Border.all(
+                              color: passed
+                                  ? Colors.transparent
+                                  : AppColors.border,
+                            ),
                     ),
                     alignment: Alignment.center,
-                    child: passed && !current
+                    child: completedDone
                         ? const Icon(
                             AppIcons.check,
-                            size: 12,
-                            color: AppColors.ink,
+                            size: 13,
+                            color: AppColors.onAction,
                           )
                         : Text(
                             '${i + 1}',
@@ -1559,11 +1734,11 @@ class RideStageStepper extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 10,
                       height: 1.2,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: current ? FontWeight.w700 : FontWeight.w500,
                       color: current
-                          ? AppColors.textPrimary
+                          ? AppColors.action
                           : passed
-                          ? AppColors.gray200
+                          ? AppColors.textPrimary
                           : AppColors.textSubtle,
                     ),
                   ),

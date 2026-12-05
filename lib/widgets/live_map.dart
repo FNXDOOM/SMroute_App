@@ -733,7 +733,7 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
         if (widget.onLocate != null)
           Positioned(
             right: AppSpacing.sm,
-            bottom: AppSpacing.sm,
+            bottom: AppSpacing.sm + widget.bottomControlsInset,
             child: Material(
               color: AppColors.bg,
               borderRadius: AppRadius.all(AppRadius.md),

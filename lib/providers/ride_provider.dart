@@ -110,8 +110,19 @@ class RideProvider extends ChangeNotifier {
   String? _paymentError;
   int _paymentRevision = 0;
   bool _paymentOperationInFlight = false;
+  int? _paymentTargetRideId;
+  RideRequestRecord? _explicitPaymentRide;
   PaymentPhase get paymentPhase => _paymentPhase;
   String? get paymentError => _paymentError;
+  int? get paymentTargetRideId => _paymentTargetRideId ?? _currentRideId;
+  RideRequestRecord? get paymentTargetRide {
+    final targetId = paymentTargetRideId;
+    if (targetId == null) return null;
+    for (final ride in _myRides) {
+      if (ride.id == targetId) return ride;
+    }
+    return _explicitPaymentRide?.id == targetId ? _explicitPaymentRide : null;
+  }
   bool get isPaying =>
       _paymentOperationInFlight ||
       _paymentPhase == PaymentPhase.creating ||
@@ -122,15 +133,20 @@ class RideProvider extends ChangeNotifier {
       _paymentPhase == PaymentPhase.pending ||
       _paymentPhase == PaymentPhase.reconciliationRequired;
 
-  String? get fareUnavailableReason {
-    final ride = activeRideRecord;
+  String? fareUnavailableReasonFor(RideRequestRecord? ride) {
     if (ride == null) return 'No booking is selected.';
     if (ride.status == 'cancelled') return 'Cancelled rides cannot be paid.';
+    if (ride.status != 'completed') {
+      return 'Fare payment unlocks once the ride is completed.';
+    }
     if (ride.rideOptionId?.trim().isNotEmpty != true) {
       return 'This booking has no stored fare option. Contact support before paying.';
     }
     return null;
   }
+
+  String? get fareUnavailableReason =>
+      fareUnavailableReasonFor(paymentTargetRide ?? activeRideRecord);
 
   bool get canResumePayment =>
       _paymentPhase == PaymentPhase.pending &&
@@ -146,22 +162,50 @@ class RideProvider extends ChangeNotifier {
   };
 
   bool _paymentContextMatches(int rideId, int revision) =>
-      !_disposed && _currentRideId == rideId && _paymentRevision == revision;
+      !_disposed && paymentTargetRideId == rideId && _paymentRevision == revision;
 
   /// Full website checkout flow: create-order → native checkout → verify.
   /// Pending/blocked payments check history instead of reopening checkout.
   /// Resuming is explicit; the server decides whether an order can be reused.
   Future<bool> payActiveRideFare({bool resumePending = false}) async {
-    final rideId = _currentRideId;
     final ride = activeRideRecord;
-    if (rideId == null || ride == null || isPaying) return false;
+    if (_currentRideId == null || ride == null) return false;
+    if (_paymentTargetRideId != null && _paymentTargetRideId != _currentRideId) {
+      _clearPaymentState();
+    }
+    _paymentTargetRideId = _currentRideId;
+    _explicitPaymentRide = ride;
+    return _runPaymentForRide(ride, resumePending: resumePending);
+  }
+
+  /// Pay or reconcile any completed ride (e.g. from Trips or Payment Hub)
+  /// without disturbing the active ride pointer.
+  Future<bool> payRideFare(
+    RideRequestRecord ride, {
+    bool resumePending = false,
+  }) async {
+    if (isPaying) return false;
+    if (paymentTargetRideId != ride.id) {
+      _clearPaymentState();
+    }
+    _paymentTargetRideId = ride.id;
+    _explicitPaymentRide = ride;
+    return _runPaymentForRide(ride, resumePending: resumePending);
+  }
+
+  Future<bool> _runPaymentForRide(
+    RideRequestRecord ride, {
+    required bool resumePending,
+  }) async {
+    final rideId = ride.id;
+    if (isPaying) return false;
     if (_paymentPhase == PaymentPhase.paid) return true;
     if (paymentNeedsStatusCheck &&
         (!resumePending ||
             _paymentPhase == PaymentPhase.reconciliationRequired)) {
-      return checkActiveRidePayment();
+      return checkRidePayment(rideId);
     }
-    final unavailable = fareUnavailableReason;
+    final unavailable = fareUnavailableReasonFor(ride);
     if (unavailable != null) {
       _paymentPhase = PaymentPhase.failed;
       _paymentError = unavailable;
@@ -248,8 +292,17 @@ class RideProvider extends ChangeNotifier {
 
   /// Reconcile with persisted server records, including delayed webhook updates.
   Future<bool> checkActiveRidePayment() async {
-    final rideId = _currentRideId;
-    if (rideId == null || isPaying) return false;
+    final rideId = paymentTargetRideId;
+    if (rideId == null) return false;
+    return checkRidePayment(rideId);
+  }
+
+  Future<bool> checkRidePayment(int rideId) async {
+    if (isPaying) return false;
+    if (paymentTargetRideId != rideId) {
+      _clearPaymentState();
+      _paymentTargetRideId = rideId;
+    }
     final revision = _paymentRevision;
     final previous = _paymentPhase;
     _paymentOperationInFlight = true;
@@ -327,6 +380,8 @@ class RideProvider extends ChangeNotifier {
   void _clearPaymentState() {
     _paymentRevision++;
     _paymentOperationInFlight = false;
+    _paymentTargetRideId = null;
+    _explicitPaymentRide = null;
     _paymentPhase = PaymentPhase.idle;
     _paymentError = null;
   }
@@ -809,6 +864,10 @@ class RideProvider extends ChangeNotifier {
     if (rideId != null && tracked != null && rideId != tracked) {
       return; // Another ride's transition — the active ride is unaffected.
     }
+    if (activeRideRecord?.isShared == false &&
+        _isOlderStatus(newStatus, activeRideRecord?.status)) {
+      return;
+    }
     switch (newStatus) {
       case 'assigned':
         _stage = BookingStage.found;
@@ -958,6 +1017,15 @@ class RideProvider extends ChangeNotifier {
         _error = 'Booking created but no ride id was returned.';
         notifyListeners();
         return false;
+      }
+      if (created != null) {
+        try {
+          final immediate = RideRequestRecord.fromJson(created);
+          _myRides.removeWhere((r) => r.id == immediate.id);
+          _myRides.insert(0, immediate);
+        } on FormatException {
+          // loadMyRides below will sync the authoritative record.
+        }
       }
       _startVehiclePolling();
       _startStatusPolling();
@@ -1161,6 +1229,10 @@ class RideProvider extends ChangeNotifier {
       if (_disposed || _currentRideId != rideId) return;
       if (response is Map<String, dynamic>) {
         final backendStatus = (response['status'] ?? '').toString();
+        if (activeRideRecord?.isShared == false &&
+            _isOlderStatus(backendStatus, activeRideRecord?.status)) {
+          return;
+        }
         final statusChanged = backendStatus != _lastPolledBackendStatus;
         _lastPolledBackendStatus = backendStatus;
         // Fine stages and pickup associations may change without changing the
@@ -1234,6 +1306,25 @@ class RideProvider extends ChangeNotifier {
     }
   }
 
+  static bool _isOlderStatus(String incoming, String? current) {
+    const ranks = {
+      'pending': 0,
+      'clustered': 1,
+      'assigned': 2,
+      'arriving': 3,
+      'ready_for_pickup': 4,
+      'in_progress': 5,
+      'completed': 6,
+      'cancelled': 6,
+    };
+    if (current == 'completed' || current == 'cancelled') {
+      return incoming != current;
+    }
+    final nextRank = ranks[incoming];
+    final currentRank = ranks[current];
+    return nextRank != null && currentRank != null && nextRank < currentRank;
+  }
+
   void _stopStatusPolling() {
     _statusPollTimer?.cancel();
     _statusPollTimer = null;
@@ -1267,12 +1358,8 @@ class RideProvider extends ChangeNotifier {
   Future<void> _fetchAssignedVehicle() async {
     final rideId = _currentRideId;
     if (rideId == null || _isFetchingVehicle) return;
-    // Backend contract: once a DRIVER manually assigns a ride,
-    // PATCH /rides/{id}/status unlinks virtual_stop_id, so
-    // GET /rides/{id}/vehicle stays null forever. Keep polling only while
-    // the ride is still pre-assignment (pending/clustered — the auto-dispatch
-    // pipeline path); afterwards a null is final, not a retry signal.
-    if (_stage != BookingStage.matching) {
+    // The vehicle and route may be published after the assigned status.
+    if (isRideTerminal) {
       _vehiclePollTimer?.cancel();
       _vehiclePollTimer = null;
       return;
@@ -1280,6 +1367,7 @@ class RideProvider extends ChangeNotifier {
     _isFetchingVehicle = true;
     try {
       final response = await _api.getJson('/rides/$rideId/vehicle');
+      if (_disposed || _currentRideId != rideId || isRideTerminal) return;
       if (response is Map<String, dynamic>) {
         final vehicle = AssignedVehicle.fromJson(response);
         if (vehicle.id == -1) {

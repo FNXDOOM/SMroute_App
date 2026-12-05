@@ -12,6 +12,9 @@ class CarpoolStopRow {
     required this.riders,
     this.walkMeters,
     this.isNext = false,
+    this.isMine = false,
+    this.trailing,
+    this.extraContent,
   });
 
   final int sequence;
@@ -25,25 +28,32 @@ class CarpoolStopRow {
   /// Walking distance each rider at this pickup walks, when known.
   final double? walkMeters;
 
-  /// The stop the driver should head to next (drawn in the accent).
+  /// The stop the driver should head to next (drawn in the amber signal).
   final bool isNext;
 
+  /// Highlighted as the passenger's own boarding/drop-off stop.
+  final bool isMine;
+
+  /// Optional right-side badge or action widget.
+  final Widget? trailing;
+
+  /// Optional per-rider action widgets rendered inside the stop card/row.
+  final Widget? extraContent;
+
   bool get isPickup => waypointType == 'pickup';
+  bool get isDestination => waypointType == 'destination';
   bool get isDepot => waypointType == 'depot';
 
   String get kindLabel => switch (waypointType) {
-        'pickup' => 'Pickup',
-        'destination' => 'Drop-off',
-        'depot' => 'Depot',
-        _ => 'Stop',
-      };
+    'pickup' => 'Pickup',
+    'destination' => 'Drop-off',
+    'depot' => 'Depot',
+    _ => 'Stop',
+  };
 }
 
-/// The ordered pickup and drop-off stops of a carpool run.
-///
-/// The driver sees every rider and the next stop in the accent; the passenger
-/// passes `riderLabel: null` so other riders stay private and only their own
-/// stop (with its walking distance) is called out.
+/// The ordered pickup and drop-off stops of a carpool run, connected along the
+/// Blue Lane route spine.
 class CarpoolStopList extends StatelessWidget {
   const CarpoolStopList({
     super.key,
@@ -74,9 +84,10 @@ class CarpoolStopList extends StatelessWidget {
     }
     return Column(
       children: [
-        for (final row in rows)
-          _StopRow(
-            row: row,
+        for (var i = 0; i < rows.length; i++)
+          _StopTimelineItem(
+            row: rows[i],
+            isLast: i == rows.length - 1,
             riderLabel: riderLabel,
             riderStatus: riderStatus,
           ),
@@ -85,17 +96,22 @@ class CarpoolStopList extends StatelessWidget {
   }
 }
 
-class _StopRow extends StatelessWidget {
-  const _StopRow({required this.row, this.riderLabel, this.riderStatus});
+class _StopTimelineItem extends StatelessWidget {
+  const _StopTimelineItem({
+    required this.row,
+    required this.isLast,
+    this.riderLabel,
+    this.riderStatus,
+  });
 
   final CarpoolStopRow row;
+  final bool isLast;
   final String Function(int rideId)? riderLabel;
   final String Function(int rideId)? riderStatus;
 
   @override
   Widget build(BuildContext context) {
-    final accent = row.isNext;
-
+    final accent = row.isNext || row.isMine;
     final details = <String>[];
     if (riderLabel != null && row.riders.isNotEmpty) {
       details.add(
@@ -108,30 +124,124 @@ class _StopRow extends StatelessWidget {
     if (row.isPickup && row.walkMeters != null) {
       details.add('Walk ${_metres(row.walkMeters!)}');
     }
-    if (row.isNext) details.add('Next stop');
+    if (row.isNext) {
+      details.add('Next stop');
+    } else if (row.isMine) {
+      details.add('Your stop');
+    }
 
-    return ListRow(
-      leading: Container(
-        width: 26,
-        height: 26,
-        decoration: BoxDecoration(
-          color: accent ? AppColors.signal : AppColors.surfaceAlt,
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: accent ? AppColors.signal : AppColors.border,
+    final markerBg = row.isNext
+        ? AppColors.signal
+        : row.isMine
+        ? AppColors.action
+        : row.isDestination
+        ? AppColors.paper
+        : AppColors.surfaceAlt;
+    final markerFg = row.isNext
+        ? AppColors.onSignal
+        : (row.isMine || row.isDestination)
+        ? AppColors.onAction
+        : AppColors.muted;
+
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: 30,
+            child: Column(
+              children: [
+                const SizedBox(height: 12),
+                Container(
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: markerBg,
+                    shape: row.isDestination
+                        ? BoxShape.rectangle
+                        : BoxShape.circle,
+                    borderRadius: row.isDestination
+                        ? AppRadius.all(AppRadius.sm)
+                        : null,
+                    border: Border.all(
+                      color: row.isNext
+                          ? AppColors.signal
+                          : row.isMine
+                          ? AppColors.action
+                          : AppColors.border,
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    '${row.sequence + 1}',
+                    style: AppType.badge.copyWith(color: markerFg),
+                  ),
+                ),
+                if (!isLast)
+                  Expanded(
+                    child: Container(
+                      width: 2,
+                      margin: const EdgeInsets.symmetric(vertical: 4),
+                      color: AppColors.border,
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          '${row.sequence + 1}',
-          style: AppType.badge.copyWith(
-            color: accent ? AppColors.onSignal : AppColors.muted,
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Container(
+              margin: EdgeInsets.only(bottom: isLast ? 0 : AppSpacing.xs),
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              decoration: BoxDecoration(
+                color: accent ? AppColors.surfaceAlt : AppColors.surface,
+                borderRadius: AppRadius.all(AppRadius.lg),
+                border: Border.all(
+                  color: row.isNext
+                      ? AppColors.signal
+                      : row.isMine
+                      ? AppColors.action
+                      : AppColors.border,
+                  width: accent ? 1.5 : 1,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          row.kindLabel,
+                          style: AppType.smallStrong.copyWith(
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      if (row.trailing != null) row.trailing!,
+                      if (row.trailing == null && row.isNext)
+                        const StatusBadge(status: 'arriving'),
+                    ],
+                  ),
+                  if (details.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      details.join(' · '),
+                      style: AppType.caption.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                  if (row.extraContent != null) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    row.extraContent!,
+                  ],
+                ],
+              ),
+            ),
           ),
-        ),
+        ],
       ),
-      title: row.kindLabel,
-      subtitle: details.isEmpty ? null : details.join(' · '),
-      emphasised: accent,
     );
   }
 

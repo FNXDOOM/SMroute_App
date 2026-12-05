@@ -5,15 +5,14 @@ import '../../models/ride_request_record.dart';
 import '../../models/shared_route.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/driver_provider.dart';
+import '../../services/geocoding_service.dart';
+import '../../theme/app_icons.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/live_map.dart';
 import '../../widgets/ui_kit.dart';
-import '../../theme/app_icons.dart';
 
-/// Driver console — the website's DriverView, translated to mobile:
-/// vehicle picker + duty toggle + GPS push on top, dispatch board (pending →
-/// accept → arriving → in_progress → completed) below. All data and actions
-/// hit the same endpoints the website's DriverView uses.
+/// Driver console — vehicle command card, live telemetry, pooled/active trip
+/// map, carpool run entry, and filterable dispatch board.
 class DriverConsoleScreen extends StatefulWidget {
   const DriverConsoleScreen({super.key});
 
@@ -23,6 +22,8 @@ class DriverConsoleScreen extends StatefulWidget {
 
 class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
   DriverProvider? _driverProvider;
+  int _boardTab = 0;
+  static const _boardTabs = ['All', 'Active', 'Pending', 'Done'];
 
   @override
   void initState() {
@@ -31,8 +32,6 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
       if (!mounted) return;
       final provider = context.read<DriverProvider>();
       _driverProvider = provider;
-      // Website parity (DriverView.refreshRides): toast new incoming
-      // requests as the polled board reveals them.
       provider.onNewPendingRide = (ride) {
         if (!mounted) return;
         ScaffoldMessenger.of(context)
@@ -52,8 +51,6 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
 
   @override
   void dispose() {
-    // App-scoped provider: stop the board poll and drop the callback that
-    // references this screen's context.
     _driverProvider?.stopBoardPolling();
     super.dispose();
   }
@@ -90,8 +87,8 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
             goingOnDuty
                 ? (ok ? "You're on duty" : (provider.error ?? 'Update failed'))
                 : (ok
-                      ? "You're off duty"
-                      : (provider.error ?? 'Update failed')),
+                    ? "You're off duty"
+                    : (provider.error ?? 'Update failed')),
           ),
         ),
       );
@@ -146,49 +143,101 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
     }
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (sheetContext) => SafeArea(
+      showDragHandle: false,
+      builder: (sheetContext) => SheetPanel(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Padding(
-              padding: EdgeInsets.all(AppSpacing.md),
-              child: SheetHeader(
-                eyebrow: 'Dispatch',
-                title: 'Choose your vehicle',
-              ),
+            const SheetHeader(
+              eyebrow: 'Dispatch',
+              title: 'Choose your vehicle',
+              subtitle: 'Select the vehicle you are driving today.',
             ),
+            const SizedBox(height: AppSpacing.sm),
             for (final v in provider.vehicles)
               ListRow(
                 title: v.licensePlate,
-                subtitle: 'Capacity ${v.capacity} · ${v.status}',
+                subtitle: 'Capacity ${v.capacity} seats · ${v.status}',
+                leading: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: v.id == provider.myVehicle?.id
+                        ? AppColors.action
+                        : AppColors.surfaceAlt,
+                    borderRadius: AppRadius.all(AppRadius.md),
+                  ),
+                  child: Icon(
+                    AppIcons.vehicle,
+                    size: 18,
+                    color: v.id == provider.myVehicle?.id
+                        ? AppColors.onAction
+                        : AppColors.textSecondary,
+                  ),
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    StatusBadge(status: v.status),
+                    if (v.id == provider.myVehicle?.id) ...[
+                      const SizedBox(width: AppSpacing.xs),
+                      const Icon(
+                        AppIcons.checkCircle,
+                        size: 18,
+                        color: AppColors.action,
+                      ),
+                    ],
+                  ],
+                ),
                 onTap: () {
                   Navigator.pop(sheetContext);
                   context.read<DriverProvider>().selectVehicle(v);
                 },
               ),
-            const SizedBox(height: AppSpacing.sm),
           ],
         ),
       ),
     );
   }
 
+  static String _gpsSubtitle(DriverProvider provider) {
+    final v = provider.myVehicle;
+    if (v == null) return 'Select a vehicle to enable GPS';
+    if (v.lat == null || v.lng == null) return 'No GPS fix pushed yet';
+    final coords = '${v.lat!.toStringAsFixed(4)}, ${v.lng!.toStringAsFixed(4)}';
+    final updated = provider.lastLocationUpdatedAt;
+    if (updated == null) return 'Last fix · $coords';
+    final secs = DateTime.now().difference(updated).inSeconds;
+    final age = secs < 5 ? 'just now' : '${secs}s ago';
+    return 'Synced $age · $coords';
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<DriverProvider>();
+    final driverName = context.select<AuthProvider, String?>(
+      (a) => a.currentUser?.firstName,
+    );
     final vehicle = provider.myVehicle;
     final onDuty = vehicle?.status == 'active';
+
+    final activeRides = provider.normalActiveRides;
+    final pendingRides = provider.normalPendingRides;
+    final completedRides = provider.normalCompletedRides;
+
+    final visibleBoard = switch (_boardTab) {
+      1 => activeRides,
+      2 => pendingRides,
+      3 => completedRides,
+      _ => [...activeRides, ...pendingRides],
+    };
 
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
         child: RefreshIndicator(
-          color: AppColors.paper,
+          color: AppColors.action,
           backgroundColor: AppColors.surface,
           onRefresh: () => provider.load(),
           child: ListView(
@@ -202,30 +251,60 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
             children: [
               PageHeader(
                 title: 'Driver console',
-                description: () {
-                  final name = context
-                      .read<AuthProvider>()
-                      .currentUser
-                      ?.firstName;
-                  return name == null ? 'Dispatch board' : 'Welcome, $name';
-                }(),
+                description: driverName == null
+                    ? 'Dispatch command & route board'
+                    : 'On shift · $driverName',
                 onBack: () => Navigator.maybePop(context),
+                actions: StatusBadge(status: onDuty ? 'active' : 'idle'),
               ),
               const SizedBox(height: AppSpacing.lg),
 
-              // ── Vehicle + duty ──────────────────────────────────────────
-              AppCard(
+              // ── Vehicle & Duty Command Card ────────────────────────────
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                decoration: BoxDecoration(
+                  color: AppColors.paper,
+                  borderRadius: AppRadius.card,
+                  boxShadow: AppShadows.sm,
+                ),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const SectionLabel('My vehicle'),
-                    const SizedBox(height: AppSpacing.xs),
                     Row(
                       children: [
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.12),
+                            borderRadius: AppRadius.all(AppRadius.md),
+                          ),
+                          child: const Icon(
+                            AppIcons.vehicle,
+                            size: 20,
+                            color: AppColors.signal,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
                         Expanded(
-                          child: Text(
-                            vehicle?.licensePlate ?? 'No vehicle selected',
-                            style: AppType.data.copyWith(fontSize: 18),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'ASSIGNED VEHICLE',
+                                style: AppType.eyebrow.copyWith(
+                                  color: AppColors.canvas.withValues(alpha: 0.68),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                vehicle?.licensePlate ?? 'No vehicle selected',
+                                style: AppType.data.copyWith(
+                                  fontSize: 20,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                         IconSquareButton(
@@ -235,96 +314,159 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
                         ),
                       ],
                     ),
-                    if (vehicle != null) ...[
-                      const SizedBox(height: AppSpacing.xs),
+                    const SizedBox(height: AppSpacing.sm),
+                    if (vehicle != null)
                       Text(
-                        'Capacity ${vehicle.capacity} · ${vehicle.status}',
-                        style: AppType.small.copyWith(
-                          color: AppColors.textSecondary,
+                        'Capacity ${vehicle.capacity} seats · ${_gpsSubtitle(provider)}',
+                        style: AppType.caption.copyWith(
+                          color: AppColors.canvas.withValues(alpha: 0.78),
                         ),
-                      ),
-                    ] else if (!provider.isLoading) ...[
-                      const SizedBox(height: AppSpacing.xs),
+                      )
+                    else if (!provider.isLoading)
                       Text(
                         provider.vehicles.isEmpty
-                            ? 'No vehicles are available on this account. '
-                                  'Contact your dispatcher to register one.'
-                            : 'Select a vehicle using the button above before '
-                                  'going on duty or sharing your position.',
-                        style: AppType.small.copyWith(
-                          color: AppColors.textSecondary,
+                            ? 'No vehicles registered on this account yet. Contact dispatch.'
+                            : 'Select a vehicle using the switch button before going on duty.',
+                        style: AppType.caption.copyWith(
+                          color: AppColors.canvas.withValues(alpha: 0.78),
                         ),
                       ),
-                    ],
                     const SizedBox(height: AppSpacing.md),
                     Row(
                       children: [
                         Expanded(
-                          child: AppButton(
-                            label: onDuty ? 'Go off duty' : 'Go on duty',
-                            variant: onDuty
-                                ? AppButtonVariant.secondary
-                                : AppButtonVariant.primary,
-                            loading: provider.isBusy,
-                            onPressed: vehicle == null ? null : _toggleDuty,
+                          child: ElevatedButton.icon(
+                            onPressed: vehicle == null || provider.isBusy
+                                ? null
+                                : _toggleDuty,
+                            icon: provider.isBusy
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : Icon(
+                                    onDuty ? AppIcons.close : AppIcons.play,
+                                    size: 18,
+                                  ),
+                            label: Text(
+                              onDuty ? 'Go off duty' : 'Go on duty',
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: onDuty
+                                  ? Colors.white.withValues(alpha: 0.14)
+                                  : AppColors.action,
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(0, 48),
+                            ),
                           ),
                         ),
                         const SizedBox(width: AppSpacing.xs),
                         IconSquareButton(
                           icon: AppIcons.locate,
-                          tooltip: 'Update my position',
-                          onTap: provider.isUpdatingLocation
+                          tooltip: 'Push GPS location',
+                          size: 48,
+                          loading: provider.isUpdatingLocation,
+                          onTap: vehicle == null || provider.isUpdatingLocation
                               ? null
                               : _pushLocation,
                         ),
                       ],
                     ),
-                    if (provider.isUpdatingLocation) ...[
-                      const SizedBox(height: AppSpacing.sm),
-                      const LinearProgressIndicator(minHeight: 2),
-                    ],
                   ],
                 ),
               ),
+              const SizedBox(height: AppSpacing.sm),
+
+              // ── Live Workload Stats ────────────────────────────────────
+              Row(
+                children: [
+                  Expanded(
+                    child: MetricTile(
+                      label: 'Active',
+                      value: '${activeRides.length}',
+                      icon: AppIcons.navigation,
+                      accent: AppColors.action,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: MetricTile(
+                      label: 'Pending',
+                      value: '${pendingRides.length}',
+                      icon: AppIcons.clock,
+                      accent: pendingRides.isNotEmpty
+                          ? AppColors.warning
+                          : AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: MetricTile(
+                      label: 'Done',
+                      value: '${completedRides.length}',
+                      icon: AppIcons.checkCircle,
+                      accent: AppColors.success,
+                    ),
+                  ),
+                ],
+              ),
+
+              if (provider.error != null && provider.board.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.md),
+                StatusBanner(
+                  message: provider.error!,
+                  tone: AppColors.error,
+                  icon: AppIcons.info,
+                  trailing: IconSquareButton(
+                    icon: AppIcons.close,
+                    size: 28,
+                    tooltip: 'Dismiss',
+                    onTap: provider.clearError,
+                  ),
+                ),
+              ],
               const SizedBox(height: AppSpacing.xl),
 
-              // ── Carpool run entry ────────────────────────────────────────
-              // Carpool riding lives on its own screen; the dashboard below
-              // carries normal (private) rides only.
+              // ── Carpool / Assigned Route / Active Trip Map ─────────────
               if (provider.hasCarpoolRun) ...[
                 _CarpoolRunEntry(provider: provider),
                 const SizedBox(height: AppSpacing.xl),
               ] else if (provider.assignedRoute != null) ...[
-                // A private ride's pooled route, drawn for context.
                 _AssignedRoutePanel(provider: provider),
                 const SizedBox(height: AppSpacing.xl),
+              ] else if (activeRides.isNotEmpty) ...[
+                _PrivateTripMapPanel(
+                  ride: activeRides.first,
+                  vehicle: vehicle,
+                ),
+                const SizedBox(height: AppSpacing.xl),
               ] else if (!provider.isLoading && provider.error == null) ...[
-                AppCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SectionLabel('Route map'),
-                      const SizedBox(height: AppSpacing.xs),
-                      Text('No route assigned', style: AppType.title),
-                      const SizedBox(height: AppSpacing.xxs),
-                      Text(
-                        'Your route map and ordered stops will appear here '
-                        'when dispatch assigns a route to your vehicle.',
-                        style: AppType.small.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
+                const EmptyState(
+                  compact: true,
+                  icon: AppIcons.route,
+                  title: 'No route assigned',
+                  hint:
+                      'Your route map and ordered stops will appear here when dispatch assigns a route or you accept a trip.',
                 ),
                 const SizedBox(height: AppSpacing.xl),
               ],
 
-              // ── Dispatch board ───────────────────────────────────────────
+              // ── Dispatch Board ─────────────────────────────────────────
               SheetHeader(
                 eyebrow: 'Dispatch board',
                 title: 'Rides to run',
+                subtitle: 'Refreshes automatically every 6s',
                 trailing: StatusBadge(status: onDuty ? 'active' : 'idle'),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              SegmentedTabs(
+                tabs: _boardTabs,
+                activeIndex: _boardTab,
+                onChanged: (i) => setState(() => _boardTab = i),
               ),
               const SizedBox(height: AppSpacing.sm),
 
@@ -338,33 +480,28 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
                   variant: AppButtonVariant.secondary,
                   onPressed: provider.load,
                 ),
-              ] else ...[
-                if (provider.normalActiveRides.isEmpty &&
-                    provider.normalPendingRides.isEmpty)
-                  const EmptyState(
-                    icon: AppIcons.assignment,
-                    title: 'No rides right now',
-                    hint:
-                        'New bookings appear here. Go on duty and share your '
-                        'position so dispatch can route you.',
-                  )
-                else ...[
-                  for (final ride in provider.normalActiveRides)
-                    _DriverRideCard(
-                      ride: ride,
-                      busy: provider.isBusy,
-                      onAdvance: () => _advance(ride, _nextStatus(ride.status)),
-                      onAccept: null,
-                    ),
-                  for (final ride in provider.normalPendingRides)
-                    _DriverRideCard(
-                      ride: ride,
-                      busy: provider.isBusy,
-                      onAccept: () => _accept(ride),
-                      onAdvance: null,
-                    ),
-                ],
-              ],
+              ] else if (visibleBoard.isEmpty)
+                EmptyState(
+                  icon: AppIcons.assignment,
+                  title: _boardTab == 0
+                      ? 'No rides right now'
+                      : 'No ${_boardTabs[_boardTab].toLowerCase()} rides',
+                  hint: _boardTab == 0
+                      ? 'New bookings appear here. Go on duty and share your position so dispatch can route you.'
+                      : 'Switch filter tabs to view other dispatch rides.',
+                )
+              else
+                for (final ride in visibleBoard)
+                  _DriverRideCard(
+                    ride: ride,
+                    busy: provider.isBusy,
+                    onAccept: ride.status == 'pending'
+                        ? () => _accept(ride)
+                        : null,
+                    onAdvance: _nextStatus(ride.status) == null
+                        ? null
+                        : () => _advance(ride, _nextStatus(ride.status)!),
+                  ),
             ],
           ),
         ),
@@ -372,20 +509,62 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
     );
   }
 
-  static String _nextStatus(String status) {
+  static String? _nextStatus(String status) {
     switch (status) {
       case 'assigned':
         return 'arriving';
       case 'arriving':
+      case 'ready_for_pickup':
         return 'in_progress';
-      default:
+      case 'in_progress':
         return 'completed';
+      default:
+        return null;
     }
   }
 }
 
-/// The vehicle's pooled route: the optimized stop sequence as an interactive
-/// map (whole line or leg by leg), then the stop to serve next.
+class _PrivateTripMapPanel extends StatelessWidget {
+  const _PrivateTripMapPanel({required this.ride, required this.vehicle});
+
+  final RideRequestRecord ride;
+  final dynamic vehicle;
+
+  @override
+  Widget build(BuildContext context) {
+    final lat = vehicle?.lat as double?;
+    final lng = vehicle?.lng as double?;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SheetHeader(
+          eyebrow: 'Active private trip',
+          title: 'Ride #${ride.id}',
+          subtitle: '${ride.pickupLabel} → ${ride.destinationLabel}',
+          trailing: StatusBadge(status: ride.status),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        LiveMap(
+          height: 210,
+          cameraPadding: const EdgeInsets.all(36),
+          pickup: GeoPoint(ride.pickupLat, ride.pickupLng),
+          destination: GeoPoint(ride.destLat, ride.destLng),
+          vehicles: [
+            if (lat != null && lng != null)
+              MapVehicle(
+                id: '${vehicle.id}',
+                lat: lat,
+                lng: lng,
+                label: vehicle.licensePlate as String?,
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 class _AssignedRoutePanel extends StatelessWidget {
   const _AssignedRoutePanel({required this.provider});
 
@@ -408,7 +587,6 @@ class _AssignedRoutePanel extends StatelessWidget {
           subtitle:
               '${route.stops.length} stops · '
               '${(route.distanceMeters / 1000).toStringAsFixed(1)} km pooled',
-          // The problem the solver ran: pdp pools pickups and drop-offs.
           trailing: StatusBadge(status: route.problem),
         ),
         const SizedBox(height: AppSpacing.sm),
@@ -423,7 +601,6 @@ class _AssignedRoutePanel extends StatelessWidget {
           routeSegments: route.navigationLegPoints,
           segmentsMode: provider.routeDisplay == RouteDisplayMode.segments,
           routeStops: route.stops,
-          // The next stop is drawn in the accent, like the passenger's own.
           nextStopSequence: next?.stop.sequence,
           onToggleSegments: provider.hasSegmentedRoute
               ? provider.toggleRouteDisplay
@@ -447,29 +624,35 @@ class _AssignedRoutePanel extends StatelessWidget {
             label: 'No stops left',
             value: 'Every ride on this route is done.',
           )
-        else ...[
-          InfoRow(
-            icon: AppIcons.navigation,
-            label: 'Next stop',
-            value:
-                'Stop ${next.stop.sequence + 1} · '
-                '${_stopKind(next.stop)} · ${_rideCount(next.stop)}',
+        else
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: AppDecor.cardEmphasis(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                InfoRow(
+                  icon: AppIcons.navigation,
+                  label: 'Next stop',
+                  value:
+                      'Stop ${next.stop.sequence + 1} · '
+                      '${_stopKind(next.stop)} · ${_rideCount(next.stop)}',
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  provider.pendingStopCount > 1
+                      ? '${_distanceLabel(next)} · '
+                            '${provider.pendingStopCount} stops to go'
+                      : '${_distanceLabel(next)} · last stop',
+                  style: AppType.small.copyWith(color: AppColors.textSecondary),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: AppSpacing.xxs),
-          Text(
-            provider.pendingStopCount > 1
-                ? '${_distanceLabel(next)} · '
-                      '${provider.pendingStopCount} stops to go'
-                : '${_distanceLabel(next)} · last stop',
-            style: AppType.small.copyWith(color: AppColors.textSecondary),
-          ),
-        ],
       ],
     );
   }
 
-  /// Straight-line distance to the stop with the ride's own average speed, so
-  /// the figure is an estimate until a real navigation pass exists.
   static String _distanceLabel(RouteNextStop next) {
     final metres = next.distanceMeters;
     if (metres == null) return 'Waiting for your position';
@@ -487,14 +670,11 @@ class _AssignedRoutePanel extends StatelessWidget {
     _ => 'Stop',
   };
 
-  /// Rides served at a stop — the solver pools several onto one boarding stop.
   static String _rideCount(RouteStop stop) => stop.passengerIds.length == 1
       ? '1 ride'
       : '${stop.passengerIds.length} rides';
 }
 
-/// Entry card into the dedicated Carpool Run screen — the only place carpool
-/// riders are driven from, so the normal dashboard never controls them.
 class _CarpoolRunEntry extends StatelessWidget {
   const _CarpoolRunEntry({required this.provider});
 
@@ -508,21 +688,22 @@ class _CarpoolRunEntry extends StatelessWidget {
 
     return AppCard(
       onTap: open,
-      emphasis: !accepted,
+      emphasis: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SheetHeader(
-            eyebrow: 'Carpool',
+            eyebrow: 'Carpool run',
             title: accepted
                 ? 'Carpool run in progress'
-                : 'Carpool run assigned',
+                : 'New carpool run ready',
             subtitle:
                 '${provider.carpoolRiderCount} / ${provider.carpoolCapacity} passengers · '
-                '${route.stops.length} stops',
+                '${route.stops.length} stops · '
+                '${(route.distanceMeters / 1000).toStringAsFixed(1)} km',
             trailing: StatusBadge(status: accepted ? 'accepted' : 'pending'),
           ),
-          const SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: AppSpacing.md),
           AppButton(
             label: accepted ? 'Open Carpool Run' : 'Review & accept run',
             icon: AppIcons.route,
@@ -534,7 +715,6 @@ class _CarpoolRunEntry extends StatelessWidget {
   }
 }
 
-/// Dispatch board row: route pair + status + the one next action.
 class _DriverRideCard extends StatelessWidget {
   const _DriverRideCard({
     required this.ride,
@@ -552,47 +732,76 @@ class _DriverRideCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final next = switch (ride.status) {
       'assigned' => 'Mark arriving',
-      'arriving' => 'Start trip',
+      'arriving' || 'ready_for_pickup' => 'Start trip',
       'in_progress' => 'Complete trip',
       _ => null,
     };
+    final terminal =
+        ride.status == 'completed' || ride.status == 'cancelled';
 
     return AppCard(
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      emphasis: !terminal && ride.status != 'pending',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 3,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceAlt,
+                  borderRadius: AppRadius.all(AppRadius.sm),
+                ),
+                child: Text(
+                  '#${ride.id}',
+                  style: AppType.data.copyWith(fontSize: 12),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
               Expanded(
-                child: Text('Ride #${ride.id}', style: AppType.smallStrong),
+                child: Text(
+                  ride.rideOptionName ?? 'Standard',
+                  style: AppType.smallStrong,
+                ),
               ),
               StatusBadge(status: ride.status),
             ],
           ),
-          const SizedBox(height: AppSpacing.xs),
+          const SizedBox(height: AppSpacing.sm),
           RouteLeg(
             pickup: ride.pickupLabel,
             destination: ride.destinationLabel,
           ),
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${ride.rideOptionName ?? 'Standard'} tier',
-                  style: AppType.small.copyWith(color: AppColors.textSecondary),
+          if (!terminal && (onAccept != null || (onAdvance != null && next != null))) ...[
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              children: [
+                if (ride.rideOptionPrice != null)
+                  Expanded(
+                    child: Text(
+                      ride.rideOptionPrice!,
+                      style: AppType.data.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  )
+                else
+                  const Spacer(),
+                AppButton(
+                  label: onAccept != null ? 'Accept ride' : next!,
+                  variant: AppButtonVariant.primary,
+                  loading: busy,
+                  expand: false,
+                  height: 44,
+                  onPressed: busy ? null : (onAccept ?? onAdvance),
                 ),
-              ),
-              AppButton(
-                label: onAccept != null ? 'Accept' : (next ?? 'View'),
-                variant: AppButtonVariant.primary,
-                loading: busy,
-                expand: false,
-                onPressed: busy ? null : (onAccept ?? onAdvance),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ],
       ),
     );

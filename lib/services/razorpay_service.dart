@@ -58,8 +58,10 @@ class RazorpayService {
       'amount': amount,
       'currency': checkout['currency']?.toString() ?? 'INR',
       'name': 'Smroute',
-      'description': 'Ride fare',
-      'theme.color': '#000000',
+      'description': checkout['ride_option_name']?.toString().isNotEmpty == true
+          ? 'Ride fare · ${checkout['ride_option_name']}'
+          : 'Ride fare',
+      'theme.color': '#213BB3',
       if (prefill.isNotEmpty) 'prefill': prefill,
     };
 

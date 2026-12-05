@@ -7,6 +7,7 @@ import 'package:geolocator/geolocator.dart';
 import '../models/carpool_stage.dart';
 import '../models/ride_request_record.dart';
 import '../models/shared_route.dart';
+import '../models/vehicle_animation.dart' show distanceMeters;
 import '../providers/auth_provider.dart';
 import '../services/api_client.dart';
 import '../services/carpool_service.dart';
@@ -39,6 +40,7 @@ class DriverProvider extends ChangeNotifier {
   List<DriverVehicle> _vehicles = [];
   DriverVehicle? _myVehicle;
   List<RideRequestRecord> _board = [];
+  DateTime? _lastLocationUpdatedAt;
   bool _isLoading = false;
   bool _isBusy = false; // any single in-flight mutation
   bool _isUpdatingLocation = false;
@@ -101,6 +103,7 @@ class DriverProvider extends ChangeNotifier {
   // window and reclaims offers from drivers who went quiet. Beat on console
   // open, then every 30 s while it stays open — duty status is a separate axis.
   Timer? _presenceTimer;
+  Timer? _rideLocationTimer;
   static const Duration _presenceInterval = Duration(seconds: 30);
 
   void _startPresenceHeartbeat() {
@@ -123,6 +126,7 @@ class DriverProvider extends ChangeNotifier {
 
   List<DriverVehicle> get vehicles => List.unmodifiable(_vehicles);
   DriverVehicle? get myVehicle => _myVehicle;
+  DateTime? get lastLocationUpdatedAt => _lastLocationUpdatedAt;
   List<RideRequestRecord> get board => List.unmodifiable(_board);
   bool get isLoading => _isLoading;
   bool get isBusy => _isBusy;
@@ -221,6 +225,47 @@ class DriverProvider extends ChangeNotifier {
   List<RideRequestRecord> get normalPendingRides =>
       _board.where((r) => !r.isShared && r.status == 'pending').toList()
         ..sort((a, b) => b.id.compareTo(a.id));
+
+  List<RideRequestRecord> get normalCompletedRides =>
+      _board
+          .where(
+            (r) =>
+                !r.isShared &&
+                (r.status == 'completed' || r.status == 'cancelled'),
+          )
+          .toList()
+        ..sort((a, b) => b.id.compareTo(a.id));
+
+  /// The next carpool stop that still needs driver action, evaluated using
+  /// per-rider [CarpoolStage] so pickup stops clear once boarded and drop-off
+  /// stops clear once dropped off.
+  RouteNextStop? get nextCarpoolStop {
+    final route = _assignedRoute;
+    if (route == null || route.needsReoptimization) return null;
+    final rideById = {for (final r in carpoolRides) r.id: r};
+    final from = vehiclePoint;
+    for (var i = 0; i < route.stops.length; i++) {
+      final stop = route.stops[i];
+      if (stop.isDepot || stop.passengerIds.isEmpty) continue;
+      final actionable = stop.passengerIds.any((id) {
+        final ride = rideById[id];
+        if (ride == null) return false;
+        final stage = carpoolStageFor(ride);
+        if (stage == CarpoolStage.cancelled) return false;
+        if (stop.isPickup) return stage.index < CarpoolStage.boarded.index;
+        return stage.index < CarpoolStage.droppedOff.index;
+      });
+      if (!actionable) continue;
+      final metres = from == null ? null : distanceMeters(from, stop.point);
+      return RouteNextStop(
+        stop: stop,
+        index: i,
+        distanceMeters: metres,
+        minutes: metres == null ? null : route.minutesFor(metres),
+      );
+    }
+    return null;
+  }
 
   /// True when the assigned route is a carpool run.
   bool get hasCarpoolRun => _assignedRoute?.isCarpoolRun ?? false;
@@ -487,7 +532,12 @@ class DriverProvider extends ChangeNotifier {
   /// vehicle move on their maps (site `updateLocation`).
   Future<bool> pushMyLocation() async {
     final vehicle = _myVehicle;
-    if (vehicle == null || _isUpdatingLocation) return false;
+    if (vehicle == null) {
+      _error = 'Select a vehicle first to share your position.';
+      notifyListeners();
+      return false;
+    }
+    if (_isUpdatingLocation) return false;
 
     _isUpdatingLocation = true;
     notifyListeners();
@@ -514,6 +564,7 @@ class DriverProvider extends ChangeNotifier {
         lat: position.latitude,
         lng: position.longitude,
       );
+      _lastLocationUpdatedAt = DateTime.now();
       return true;
     } catch (error) {
       _error = error is ApiException
@@ -533,10 +584,11 @@ class DriverProvider extends ChangeNotifier {
     _isBusy = true;
     notifyListeners();
     try {
-      if (vehicle.status != 'active') {
-        await _service.setVehicleStatus(vehicle.id, 'active');
-      }
-      await _service.updateRideStatus(rideId: ride.id, status: 'assigned');
+      await _service.updateRideStatus(
+        rideId: ride.id,
+        status: 'assigned',
+        vehicleId: vehicle.id,
+      );
       await _refreshBoard(silent: true);
       return true;
     } catch (error) {
@@ -615,6 +667,28 @@ class DriverProvider extends ChangeNotifier {
       await _refreshBoard(silent: true);
       _isRefreshingBoard = false;
     });
+    _rideLocationTimer?.cancel();
+    _rideLocationTimer = Timer.periodic(const Duration(seconds: 8), (_) async {
+      final vehicle = _myVehicle;
+      if (_disposed || vehicle == null) return;
+      final hasPrivateTrip = _board.any(
+        (ride) =>
+            !ride.isShared &&
+            ride.assignedVehicleId == vehicle.id &&
+            _activeRideStatuses.contains(ride.status),
+      );
+      final hasActiveCarpool =
+          hasCarpoolRun && carpoolAccepted && vehicle.status == 'active';
+      if (!hasPrivateTrip && !hasActiveCarpool) {
+        return;
+      }
+      final permission = await Geolocator.checkPermission();
+      if (_disposed || (permission != LocationPermission.whileInUse &&
+          permission != LocationPermission.always)) {
+        return;
+      }
+      await pushMyLocation();
+    });
   }
 
   /// Called when the driver console closes — the site's interval only runs
@@ -626,6 +700,8 @@ class DriverProvider extends ChangeNotifier {
     _boardPollTimer = null;
     _presenceTimer?.cancel();
     _presenceTimer = null;
+    _rideLocationTimer?.cancel();
+    _rideLocationTimer = null;
     onNewPendingRide = null;
   }
 
@@ -641,6 +717,8 @@ class DriverProvider extends ChangeNotifier {
     _boardPollTimer = null;
     _presenceTimer?.cancel();
     _presenceTimer = null;
+    _rideLocationTimer?.cancel();
+    _rideLocationTimer = null;
     super.dispose();
   }
 }

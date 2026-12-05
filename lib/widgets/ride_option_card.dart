@@ -5,7 +5,7 @@ import '../theme/app_icons.dart';
 import '../theme/app_theme.dart';
 
 /// Ride tier row — a compact, selectable tile with a Lucide glyph, tabular
-/// price, and a bright border when selected (colour is never the only signal).
+/// price, and a distinct border + check marker when selected.
 class RideOptionCard extends StatelessWidget {
   const RideOptionCard({
     super.key,
@@ -46,18 +46,21 @@ class RideOptionCard extends StatelessWidget {
           borderRadius: AppRadius.all(AppRadius.lg),
           child: Ink(
             decoration: BoxDecoration(
-              color: isSelected ? AppColors.surfaceAlt : Colors.transparent,
+              color: isSelected ? AppColors.surfaceAlt : AppColors.surface,
               borderRadius: AppRadius.all(AppRadius.lg),
               border: Border.all(
                 color: isSelected ? AppColors.action : AppColors.border,
+                width: isSelected ? 1.5 : 1,
               ),
               boxShadow: isSelected ? AppShadows.sm : null,
             ),
             child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.sm),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.sm + 2,
+              ),
               child: Row(
                 children: [
-                  // Icon tile — inverted when selected (site recipe).
                   Container(
                     width: 44,
                     height: 44,
@@ -80,16 +83,42 @@ class RideOptionCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          ride.name,
-                          style: AppType.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                ride.name,
+                                style: AppType.title.copyWith(fontSize: 16),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? AppColors.surface
+                                    : AppColors.surfaceAlt,
+                                borderRadius: AppRadius.all(AppRadius.sm),
+                              ),
+                              child: Text(
+                                '${ride.seats} ${ride.seats == 1 ? 'seat' : 'seats'} · ${ride.eta}',
+                                style: AppType.caption.copyWith(
+                                  fontSize: 11,
+                                  color: AppColors.textSecondary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '${ride.description} · ${ride.eta} · '
-                          '${ride.seats} seats',
+                          ride.description,
                           style: AppType.caption.copyWith(
                             color: AppColors.textSecondary,
                           ),
@@ -100,9 +129,26 @@ class RideOptionCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: AppSpacing.xs),
-                  Text(
-                    ride.priceRange,
-                    style: AppType.data,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        ride.priceRange,
+                        style: AppType.data.copyWith(
+                          color: isSelected
+                              ? AppColors.action
+                              : AppColors.textPrimary,
+                        ),
+                      ),
+                      if (isSelected) ...[
+                        const SizedBox(height: 3),
+                        const Icon(
+                          AppIcons.checkCircle,
+                          size: 14,
+                          color: AppColors.action,
+                        ),
+                      ],
+                    ],
                   ),
                 ],
               ),

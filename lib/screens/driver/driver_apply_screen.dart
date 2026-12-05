@@ -3,13 +3,12 @@ import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../services/api_client.dart';
+import '../../theme/app_icons.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/ui_kit.dart';
-import '../../theme/app_icons.dart';
 
-/// Driver application — the website's DriverApplyView on mobile: a licensed
-/// driver applies with their vehicle's plate (`POST /auth/driver/apply`).
-/// Same validation as the site: plate required.
+/// Driver onboarding — registers the driver's vehicle plate, model, and seat
+/// capacity via `POST /auth/driver/apply`.
 class DriverApplyScreen extends StatefulWidget {
   const DriverApplyScreen({super.key});
 
@@ -19,18 +18,26 @@ class DriverApplyScreen extends StatefulWidget {
 
 class _DriverApplyScreenState extends State<DriverApplyScreen> {
   final TextEditingController _plateController = TextEditingController();
+  final TextEditingController _modelController = TextEditingController(
+    text: 'Transit Shuttle',
+  );
+  int _capacity = 4;
   bool _submitting = false;
   String? _error;
   bool _applied = false;
 
+  static const _capacities = [2, 4, 6, 7];
+
   @override
   void dispose() {
     _plateController.dispose();
+    _modelController.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
-    final plate = _plateController.text.trim();
+    final plate = _plateController.text.trim().toUpperCase();
+    final model = _modelController.text.trim();
     if (plate.isEmpty) {
       setState(() => _error = 'Vehicle license plate is required.');
       return;
@@ -44,13 +51,12 @@ class _DriverApplyScreenState extends State<DriverApplyScreen> {
         '/auth/driver/apply',
         body: <String, dynamic>{
           'license_plate': plate,
-          'vehicle_model': 'Transit Shuttle',
-          'capacity': 4,
+          'vehicle_model': model.isEmpty ? 'Transit Shuttle' : model,
+          'capacity': _capacity,
         },
       );
       if (!mounted) return;
       setState(() => _applied = true);
-      // Profile changed server-side — reload it so the role badge updates.
       await context.read<AuthProvider>().restoreSession();
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -81,19 +87,23 @@ class _DriverApplyScreenState extends State<DriverApplyScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: AppSpacing.xxl),
-        Container(
-          width: 72,
-          height: 72,
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            shape: BoxShape.circle,
-            border: Border.all(color: AppColors.border),
-          ),
-          alignment: Alignment.center,
-          child: AppIcon(
-            AppIcons.check,
-            size: 32,
-            color: AppColors.success,
+        Center(
+          child: Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(
+              color: AppColors.tint(AppColors.success, 0.12),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: AppColors.tint(AppColors.success, 0.35),
+              ),
+            ),
+            alignment: Alignment.center,
+            child: const AppIcon(
+              AppIcons.check,
+              size: 32,
+              color: AppColors.success,
+            ),
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
@@ -103,6 +113,19 @@ class _DriverApplyScreenState extends State<DriverApplyScreen> {
           subtitle:
               'An operator verifies driver applications. Once approved, the '
               'driver console unlocks in this app.',
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        AppCard(
+          child: Column(
+            children: [
+              InfoRow(
+                label: 'Plate registered',
+                value: _plateController.text.trim().toUpperCase(),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              InfoRow(label: 'Seat capacity', value: '$_capacity seats'),
+            ],
+          ),
         ),
         const SizedBox(height: AppSpacing.xl),
         AppButton(
@@ -120,31 +143,59 @@ class _DriverApplyScreenState extends State<DriverApplyScreen> {
         PageHeader(
           title: 'Drive with Smroute',
           description:
-              'Apply with your vehicle. Verification is done by operators in '
-              'the admin console.',
+              'Register your vehicle to accept private rides and pooled carpool runs.',
           onBack: () => Navigator.maybePop(context),
         ),
         const SizedBox(height: AppSpacing.xl),
-        const SectionLabel('Vehicle license plate'),
-        const SizedBox(height: AppSpacing.xs),
-        TextField(
-          controller: _plateController,
-          textCapitalization: TextCapitalization.characters,
-          enabled: !_submitting,
-          style: AppType.small.copyWith(color: AppColors.textPrimary),
-          decoration: const InputDecoration(
-            hintText: 'KA-01-AB-1234',
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AppField(
+                label: 'Vehicle license plate',
+                controller: _plateController,
+                hint: 'KA-01-AB-1234',
+                icon: AppIcons.vehicle,
+                enabled: !_submitting,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AppField(
+                label: 'Vehicle model',
+                controller: _modelController,
+                hint: 'e.g. Swift Dzire / Innova',
+                icon: AppIcons.car,
+                enabled: !_submitting,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              const SectionLabel('Passenger seat capacity'),
+              const SizedBox(height: AppSpacing.xs),
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  for (final cap in _capacities)
+                    AppChip(
+                      label: '$cap seats',
+                      selected: _capacity == cap,
+                      onTap: _submitting
+                          ? null
+                          : () => setState(() => _capacity = cap),
+                    ),
+                ],
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                ErrorBanner(message: _error!),
+              ],
+              const SizedBox(height: AppSpacing.lg),
+              AppButton(
+                label: 'Submit application',
+                icon: AppIcons.checkCircle,
+                loading: _submitting,
+                onPressed: _submitting ? null : _submit,
+              ),
+            ],
           ),
-        ),
-        if (_error != null) ...[
-          const SizedBox(height: AppSpacing.sm),
-          ErrorBanner(message: _error!),
-        ],
-        const SizedBox(height: AppSpacing.lg),
-        AppButton(
-          label: 'Submit application',
-          loading: _submitting,
-          onPressed: _submitting ? null : _submit,
         ),
       ],
     );

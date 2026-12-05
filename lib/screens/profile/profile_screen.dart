@@ -5,17 +5,12 @@ import '../../providers/auth_provider.dart';
 import '../../providers/notification_provider.dart';
 import '../../providers/payment_provider.dart';
 import '../../providers/ride_provider.dart';
+import '../../theme/app_icons.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/ui_kit.dart';
-import '../../theme/app_icons.dart';
 
-/// Profile — the website's `ProfileView`: avatar, name, email, role badge, then
-/// editable name + phone with a single Save action (email is owned by the
-/// identity provider and is display-only, exactly like the site).
-///
-/// The app-only additions are real, backend-backed screens: payment history
-/// (`GET /payments/mine`) and sign-out. Nothing here is a placeholder — the
-/// website has no settings, privacy or "coming soon" surfaces to mirror.
+/// Profile — account details, trip & spend summary, driver console access,
+/// payment hub link, and sign-out.
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
@@ -30,6 +25,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _saved = false;
   String? _error;
   bool _seeded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<PaymentProvider?>()?.loadPaymentData();
+    });
+  }
 
   @override
   void dispose() {
@@ -95,8 +99,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     if (confirmed != true || !mounted) return;
 
-    // Clear per-account state so the next login never sees the previous
-    // user's rides, notifications or payments.
     context.read<RideProvider>().clearForLogout();
     context.read<NotificationProvider>().clear();
     context.read<PaymentProvider>().clear();
@@ -108,9 +110,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final user = context.watch<AuthProvider>().currentUser;
+    final rideCount = context.select<RideProvider?, int>(
+      (r) => r?.myRides.length ?? 0,
+    );
+    final totalSpent = context.select<PaymentProvider?, double>(
+      (p) => p?.totalSpent ?? 0.0,
+    );
+    final pendingPayments = context.select<PaymentProvider?, int>(
+      (p) => p?.pendingCount ?? 0,
+    );
 
     if (user == null) {
-      // Session vanished (expired / signed out elsewhere) — back to bootstrap.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) Navigator.pushReplacementNamed(context, '/');
       });
@@ -126,22 +136,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _phoneController.text = user.phone;
     }
 
-    // The backend refuses every driver endpoint unless driver_status is
-    // 'active', so offering the console to an unapproved or suspended driver
-    // would just hand them a screen full of permission errors.
     final isDriver = user.role == 'driver';
     final driverRoute = !isDriver
         ? '/driver-apply'
         : user.canDrive
-            ? '/driver'
-            : null;
+        ? '/driver'
+        : null;
     final driverSubtitle = !isDriver
         ? 'Apply to drive and earn on Smroute'
         : user.canDrive
-            ? 'Duty, dispatch board and ride updates'
-            : user.driverStatus == 'suspended'
-                ? 'Suspended — the console is closed to you'
-                : 'Awaiting verification — opens once approved';
+        ? 'Duty, dispatch board and carpool runs'
+        : user.driverStatus == 'suspended'
+        ? 'Suspended — the console is closed to you'
+        : 'Awaiting verification — opens once approved';
 
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -153,65 +160,210 @@ class _ProfileScreenState extends State<ProfileScreen> {
             children: [
               PageHeader(
                 title: 'Profile',
-                description: 'How you appear to drivers and dispatch',
+                description: 'Account, vehicle role and payment history',
                 onBack: () => Navigator.maybePop(context),
                 backLabel: 'Home',
               ),
               const SizedBox(height: AppSpacing.lg),
+
+              // ── Identity Header Card ───────────────────────────────────
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                decoration: BoxDecoration(
+                  color: AppColors.paper,
+                  borderRadius: AppRadius.card,
+                  boxShadow: AppShadows.sm,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 60,
+                      height: 60,
+                      decoration: BoxDecoration(
+                        color: AppColors.action,
+                        borderRadius: AppRadius.all(AppRadius.lg),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        user.avatarLetter,
+                        style: AppType.sectionTitle.copyWith(
+                          color: AppColors.onAction,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user.name,
+                            style: AppType.cardTitle.copyWith(
+                              color: Colors.white,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            user.email,
+                            style: AppType.caption.copyWith(
+                              color: AppColors.canvas.withValues(alpha: 0.72),
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          Wrap(
+                            spacing: AppSpacing.xs,
+                            runSpacing: AppSpacing.xxs,
+                            children: [
+                              StatusBadge(status: user.role),
+                              if (isDriver)
+                                StatusBadge(status: user.driverStatus),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+
+              // ── Quick Metrics ──────────────────────────────────────────
+              Row(
+                children: [
+                  Expanded(
+                    child: MetricTile(
+                      label: 'Total rides',
+                      value: '$rideCount',
+                      icon: AppIcons.trips,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: MetricTile(
+                      label: 'Total spent',
+                      value: '₹${totalSpent.toStringAsFixed(0)}',
+                      icon: AppIcons.payments,
+                      accent: AppColors.action,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+
+              // ── Driver & Payment Links ─────────────────────────────────
               AppCard(
-                padding: const EdgeInsets.all(AppSpacing.xl),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.lg,
+                  vertical: AppSpacing.xxs,
+                ),
+                child: Column(
+                  children: [
+                    ListRow(
+                      title: user.canDrive
+                          ? 'Driver console'
+                          : 'Drive with Smroute',
+                      subtitle: driverSubtitle,
+                      leading: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: user.canDrive
+                              ? AppColors.action
+                              : AppColors.surfaceAlt,
+                          borderRadius: AppRadius.all(AppRadius.md),
+                        ),
+                        child: Icon(
+                          isDriver ? AppIcons.vehicle : AppIcons.car,
+                          size: 18,
+                          color: user.canDrive
+                              ? AppColors.onAction
+                              : AppColors.textSecondary,
+                        ),
+                      ),
+                      trailing: driverRoute == null
+                          ? const SizedBox.shrink()
+                          : const Icon(
+                              AppIcons.forward,
+                              size: 18,
+                              color: AppColors.textSubtle,
+                            ),
+                      onTap: () {
+                        if (driverRoute != null) {
+                          Navigator.pushNamed(context, driverRoute);
+                        }
+                      },
+                    ),
+                    InkWell(
+                      onTap: () => Navigator.pushNamed(context, '/payment'),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: AppSpacing.md,
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceAlt,
+                                borderRadius: AppRadius.all(AppRadius.md),
+                              ),
+                              child: const Icon(
+                                AppIcons.payment,
+                                size: 18,
+                                color: AppColors.action,
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Payments & Razorpay hub',
+                                    style: AppType.smallStrong,
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    pendingPayments > 0
+                                        ? '$pendingPayments pending checkout · tap to view'
+                                        : 'Fares paid, pending orders and receipts',
+                                    style: AppType.caption.copyWith(
+                                      color: pendingPayments > 0
+                                          ? AppColors.warning
+                                          : AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(
+                              AppIcons.forward,
+                              size: 18,
+                              color: AppColors.textSubtle,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+
+              // ── Editable Profile Details ───────────────────────────────
+              AppCard(
+                padding: const EdgeInsets.all(AppSpacing.lg),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 64,
-                          height: 64,
-                          decoration: BoxDecoration(
-                            color: AppColors.paper,
-                            borderRadius: AppRadius.all(AppRadius.lg),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            user.avatarLetter,
-                            style: AppType.sectionTitle.copyWith(
-                              color: AppColors.ink,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.md),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                user.name,
-                                style: AppType.cardTitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                user.email,
-                                style: AppType.caption.copyWith(
-                                  color: AppColors.textSecondary,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: AppSpacing.xs),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: StatusBadge(status: user.role),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.xl),
+                    const SectionLabel('Personal details'),
+                    const SizedBox(height: AppSpacing.md),
                     AppField(
                       label: 'Full name',
                       controller: _nameController,
@@ -246,80 +398,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: AppSpacing.md),
-              AppCard(
-                padding: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.lg,
-                  ),
-                  child: ListRow(
-                    title: user.canDrive
-                        ? 'Driver console'
-                        : 'Drive with Smroute',
-                    subtitle: driverSubtitle,
-                    leading: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceAlt,
-                        borderRadius: AppRadius.all(AppRadius.md),
-                      ),
-                      child: Icon(
-                        isDriver
-                            ? AppIcons.vehicle
-                            : AppIcons.car,
-                        size: 18,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    trailing: driverRoute == null
-                        ? const SizedBox.shrink()
-                        : const Icon(
-                            AppIcons.forward,
-                            size: 18,
-                            color: AppColors.textSubtle,
-                          ),
-                    onTap: () {
-                      if (driverRoute != null) {
-                        Navigator.pushNamed(context, driverRoute);
-                      }
-                    },
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              AppCard(
-                padding: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.lg,
-                  ),
-                  child: ListRow(
-                    title: 'Payment history',
-                    subtitle: 'Fares paid and refunds from your rides',
-                    leading: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceAlt,
-                        borderRadius: AppRadius.all(AppRadius.md),
-                      ),
-                      child: const Icon(
-                        AppIcons.trips,
-                        size: 18,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    trailing: const Icon(
-                      AppIcons.forward,
-                      size: 18,
-                      color: AppColors.textSubtle,
-                    ),
-                    onTap: () => Navigator.pushNamed(context, '/payment'),
-                  ),
-                ),
-              ),
               const SizedBox(height: AppSpacing.lg),
               AppButton(
                 label: 'Sign out',
@@ -337,7 +415,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 }
 
-/// Display-only field (site: `disabled` input at 60% opacity).
 class _ReadOnlyField extends StatelessWidget {
   const _ReadOnlyField({required this.label, required this.value, this.helper});
 
@@ -359,7 +436,7 @@ class _ReadOnlyField extends StatelessWidget {
             vertical: AppSpacing.md + 1,
           ),
           decoration: BoxDecoration(
-            color: AppColors.surface,
+            color: AppColors.surfaceAlt,
             borderRadius: AppRadius.field,
             border: Border.all(color: AppColors.border),
           ),

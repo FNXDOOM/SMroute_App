@@ -245,6 +245,12 @@ class AppDecor {
         borderRadius: AppRadius.all(AppRadius.md),
         border: Border.all(color: AppColors.border),
       );
+
+  static BoxDecoration softBanner(Color tone) => BoxDecoration(
+        color: AppColors.tint(tone, 0.08),
+        borderRadius: AppRadius.all(AppRadius.md),
+        border: Border.all(color: AppColors.tint(tone, 0.24)),
+      );
 }
 
 /// ThemeData wiring. Preserves all public aliases so screens keep compiling.
@@ -365,8 +371,8 @@ class AppTheme {
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.action,
           foregroundColor: AppColors.onAction,
-          disabledBackgroundColor: AppColors.lineStrong,
-          disabledForegroundColor: AppColors.canvas,
+          disabledBackgroundColor: const Color(0xFFDCE3F1),
+          disabledForegroundColor: AppColors.textSecondary,
           elevation: 0,
           minimumSize: const Size(0, 52),
           padding: const EdgeInsets.symmetric(

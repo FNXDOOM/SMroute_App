@@ -184,7 +184,10 @@ class DriverService {
   }) async {
     await _api.patchJson(
       '/rides/$rideId/status',
-      body: <String, dynamic>{'status': status},
+      body: <String, dynamic>{
+        'status': status,
+        if (status == 'assigned' && vehicleId != null) 'vehicle_id': vehicleId,
+      },
     );
     if (vehicleId != null &&
         (status == 'completed' || status == 'cancelled')) {

@@ -7,19 +7,15 @@ import '../../providers/payment_provider.dart';
 import '../../providers/ride_provider.dart';
 import '../../services/geocoding_service.dart';
 import '../../services/routing_service.dart';
+import '../../theme/app_icons.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/carpool_passenger_panel.dart';
 import '../../widgets/fare_payment_panel.dart';
 import '../../widgets/live_map.dart';
 import '../../widgets/ui_kit.dart';
-import '../../theme/app_icons.dart';
 
-/// Live ride tracking — the website's `TrackingView`, made map-first.
-///
-/// Full-bleed map (pickup, drop-off, route polyline, assigned vehicle) with the
-/// camera following the vehicle while the trip is in progress, exactly like the
-/// site's `followCamera`. Ride state, stage and cancel rules all come from the
-/// backend; nothing about progress is simulated in the UI.
+/// Live ride tracking — full-bleed map with route + assigned vehicle and a
+/// structured live-status sheet.
 class RideConfirmScreen extends StatefulWidget {
   const RideConfirmScreen({super.key});
 
@@ -30,6 +26,7 @@ class RideConfirmScreen extends StatefulWidget {
 class _RideConfirmScreenState extends State<RideConfirmScreen> {
   RouteEstimate? _route;
   String _loadedFor = '';
+  bool _refreshing = false;
 
   @override
   void initState() {
@@ -37,8 +34,6 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadRoute());
   }
 
-  /// Reuses the estimate the booking panel already fetched; only asks the
-  /// backend again when the panel has none (e.g. restored session).
   Future<void> _loadRoute() async {
     final provider = context.read<RideProvider>();
     final ride = provider.activeRideRecord;
@@ -61,6 +56,14 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
     );
     if (!mounted) return;
     setState(() => _route = estimate);
+  }
+
+  Future<void> _refreshRide() async {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+    await context.read<RideProvider>().refreshActiveRide();
+    if (!mounted) return;
+    setState(() => _refreshing = false);
   }
 
   Future<void> _cancel() async {
@@ -106,8 +109,7 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
         ),
       );
     if (ok) {
-      // Refresh payment history so the new fare shows in Payment.
-      context.read<PaymentProvider>().loadPaymentData();
+      context.read<PaymentProvider?>()?.loadPaymentData();
     }
   }
 
@@ -117,6 +119,29 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
     final ride = provider.activeRideRecord;
     final status = ride?.status ?? '';
     final terminal = RideStages.isTerminal(status);
+
+    if (provider.currentRideId != null && ride == null) {
+      return Scaffold(
+        backgroundColor: AppColors.bg,
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.gutter),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PageHeader(
+                  title: 'Live tracking',
+                  description: 'Loading ride #${provider.currentRideId}…',
+                  onBack: () => Navigator.maybePop(context),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                const SkeletonRows(count: 3, height: 72),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     if (provider.currentRideId == null || ride == null) {
       return Scaffold(
@@ -148,23 +173,12 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
     final pickup = GeoPoint(ride.pickupLat, ride.pickupLng);
     final destination = GeoPoint(ride.destLat, ride.destLng);
     final route = _route?.geometry ?? const <GeoPoint>[];
-    // Narrow the vehicle's nullable coordinates once, so the tree below can't
-    // drift out of sync with `hasVehicle`. Only drawn while the ride is live
-    // (see RideProvider.trackableVehicle).
     final vehicle = provider.trackableVehicle;
     final vehicleLat = vehicle?.lat;
     final vehicleLng = vehicle?.lng;
     final hasVehicle = vehicleLat != null && vehicleLng != null;
-    final vehiclePosition = hasVehicle
-        ? '${vehicleLat.toStringAsFixed(4)}, ${vehicleLng.toStringAsFixed(4)}'
-        : null;
-    // The trip leg is the only one the camera follows (site `followCamera`).
-    // The camera is driven from the animation itself, so it tracks the smoothly
-    // interpolated car rather than the last polled coordinate.
     final following = status == 'in_progress';
-    // Fraction of the screen the live panel covers at most. Shared with the map
-    // so its route-mode chip sits above the panel, not behind it.
-    const sheetFraction = 0.66;
+    const sheetFraction = 0.64;
 
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -175,21 +189,16 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
             pickup: pickup,
             destination: destination,
             route: provider.routeNeedsReoptimization ? const [] : route,
-            // Pooled ride: the shared route's legs + numbered stops, with the
-            // toggle that switches the map between the two drawings.
             routeSegments: provider.sharedRoute?.navigationLegPoints,
             segmentsMode: provider.routeDisplay == RouteDisplayMode.segments,
             routeStops: provider.sharedRoute?.stops ?? const [],
             mySegmentIndices: provider.sharedRoute?.myLegIndices ?? const [],
-            // The walk from the rider's pickup to the assigned carpool stop.
             walkRoute: provider.routeNeedsReoptimization
                 ? const []
                 : provider.pickupWalkRoute,
             onToggleSegments: provider.hasSegmentedRoute
                 ? provider.toggleRouteDisplay
                 : null,
-            // The panel covers the map's lower edge — keep the chip above it
-            // so it stays visible and tappable.
             bottomControlsInset: constraints.maxHeight * sheetFraction,
             vehicles: hasVehicle
                 ? [
@@ -201,9 +210,6 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
                     ),
                   ]
                 : const [],
-            // Drives the car from the ride status — the backend assigns no
-            // vehicle position for most rides, so without this the map shows
-            // nothing to track.
             vehicleAnimation: provider.vehicleAnimation,
             followVehicle: following,
             initialCenter: pickup,
@@ -223,10 +229,10 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
               child: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppSpacing.sm + 2,
-                  vertical: AppSpacing.xs,
+                  vertical: AppSpacing.xs + 2,
                 ),
                 decoration: BoxDecoration(
-                  color: AppColors.bg,
+                  color: AppColors.surface,
                   borderRadius: AppRadius.all(AppRadius.md),
                   border: Border.all(color: AppColors.border),
                   boxShadow: AppShadows.sm,
@@ -236,8 +242,8 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
                     Container(
                       width: 8,
                       height: 8,
-                      decoration: const BoxDecoration(
-                        color: AppColors.paper,
+                      decoration: BoxDecoration(
+                        color: terminal ? AppColors.success : AppColors.signal,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -250,24 +256,39 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (hasVehicle)
-                      Text(
-                        vehicle?.licensePlate ?? '',
-                        style: AppType.caption.copyWith(
-                          color: AppColors.textSecondary,
-                          fontFeatures: AppType.tabular,
+                    if (vehicle != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceAlt,
+                          borderRadius: AppRadius.all(AppRadius.sm),
+                        ),
+                        child: Text(
+                          vehicle.licensePlate,
+                          style: AppType.data.copyWith(
+                            fontSize: 12,
+                            color: AppColors.action,
+                          ),
                         ),
                       ),
                   ],
                 ),
               ),
             ),
+            const SizedBox(width: AppSpacing.xs),
+            IconSquareButton(
+              icon: AppIcons.refresh,
+              tooltip: 'Refresh status',
+              loading: _refreshing,
+              onTap: _refreshRide,
+            ),
           ],
         ),
         sheet: Align(
           alignment: Alignment.bottomCenter,
-          // Bounded + scrollable so the panel can never overflow a short
-          // screen — the site's panel scrolls, it doesn't clip.
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxHeight: MediaQuery.sizeOf(context).height * sheetFraction,
@@ -279,7 +300,7 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     SheetHeader(
-                      eyebrow: 'Live ride',
+                      eyebrow: ride.isShared ? 'Live carpool' : 'Live ride',
                       title: 'Ride #${ride.id}',
                       subtitle:
                           '${ride.rideOptionName ?? 'Standard'} · '
@@ -287,9 +308,6 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
                       trailing: StatusBadge(status: status),
                     ),
                     const SizedBox(height: AppSpacing.md),
-                    // A carpool ride shows the finer per-rider lifecycle
-                    // (assigned pickup stop, walking distance, confirm-at-stop)
-                    // instead of the generic 6-step stepper.
                     if (ride.isShared)
                       const CarpoolPassengerPanel()
                     else
@@ -299,83 +317,117 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
                         currentIndex: RideStages.indexOf(status),
                       ),
                     const SizedBox(height: AppSpacing.md),
-                    RouteLeg(
-                      pickup: ride.pickupLabel,
-                      destination: ride.destinationLabel,
+
+                    // ── Quick telemetry tiles ──────────────────────────────
+                    Row(
+                      children: [
+                        Expanded(
+                          child: MetricTile(
+                            label: 'Vehicle',
+                            value: vehicle != null
+                                ? vehicle.licensePlate
+                                : (const {
+                                        'assigned',
+                                        'arriving',
+                                        'in_progress',
+                                      }.contains(status)
+                                      ? 'Assigned'
+                                      : (provider.vehicleAssignmentTimedOut
+                                            ? 'Unavailable'
+                                            : 'Assigning')),
+                            icon: AppIcons.car,
+                            accent: vehicle != null
+                                ? AppColors.action
+                                : AppColors.textPrimary,
+                          ),
+                        ),
+                        if (_route != null &&
+                            !provider.routeNeedsReoptimization) ...[
+                          const SizedBox(width: AppSpacing.xs),
+                          Expanded(
+                            child: MetricTile(
+                              label: 'Distance',
+                              value:
+                                  '${_route!.distanceKm.toStringAsFixed(1)} km',
+                              icon: AppIcons.route,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          Expanded(
+                            child: MetricTile(
+                              label: 'ETA',
+                              value: '${_route!.durationMinutes} min',
+                              icon: AppIcons.clock,
+                              accent: AppColors.action,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
+
                     const SizedBox(height: AppSpacing.md),
-                    InfoRow(
-                      icon: AppIcons.pool,
-                      label: 'Ride type',
-                      value: ride.isShared ? 'Carpool' : 'Private ride',
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    InfoRow(
-                      icon: AppIcons.car,
-                      label: 'Vehicle',
-                      // Once assigned, a null vehicle is final (manual accept
-                      // unlinks the vehicle record server-side).
-                      value: vehicle != null
-                          ? vehicle.licensePlate
-                          : (const {
-                                  'assigned',
-                                  'arriving',
-                                  'in_progress',
-                                }.contains(status)
-                                ? 'Driver assigned'
-                                : (provider.vehicleAssignmentTimedOut
-                                      ? 'Not available'
-                                      : 'Assigning…')),
-                    ),
-                    if (_route != null &&
-                        !provider.routeNeedsReoptimization) ...[
-                      const SizedBox(height: AppSpacing.xs),
-                      InfoRow(
-                        icon: AppIcons.route,
-                        label: 'Route estimate',
-                        value:
-                            '${_route!.distanceKm.toStringAsFixed(1)} km · '
-                            '${_route!.durationMinutes} min',
+                    AppCard(
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      child: RouteLeg(
+                        pickup: ride.pickupLabel,
+                        destination: ride.destinationLabel,
                       ),
-                    ],
-                    if (vehiclePosition != null) ...[
+                    ),
+
+                    if (hasVehicle) ...[
                       const SizedBox(height: AppSpacing.xs),
                       InfoRow(
                         icon: AppIcons.locate,
-                        label: 'Vehicle position',
-                        value: vehiclePosition,
+                        label: 'Live GPS',
+                        value:
+                            '${vehicleLat.toStringAsFixed(4)}, '
+                            '${vehicleLng.toStringAsFixed(4)}',
                       ),
                     ],
+
                     const SizedBox(height: AppSpacing.lg),
                     if (terminal) ...[
                       if (status == 'completed') ...[
-                        // Website parity: fare payment lives on the ride card
-                        // (RazorpayPayment) — success only after the backend
-                        // verifies the payment signature.
-                        FarePaymentPanel(onPay: () => _payFare(provider)),
-                      ] else
-                        AppButton(label: 'Book another ride', onPressed: _home),
-                      const SizedBox(height: AppSpacing.xs),
+                        FarePaymentPanel(
+                          onPay: () => _payFare(provider),
+                          ride: ride,
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                      ] else ...[
+                        AppButton(
+                          label: 'Book another ride',
+                          onPressed: _home,
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                      ],
                       AppButton(
                         label: 'Back to home',
                         variant: AppButtonVariant.secondary,
                         onPressed: _home,
                       ),
                     ] else ...[
-                      AppButton(
-                        label: 'Back to home',
-                        variant: AppButtonVariant.secondary,
-                        onPressed: () => Navigator.maybePop(context),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: AppButton(
+                              label: 'Back to home',
+                              variant: AppButtonVariant.secondary,
+                              onPressed: () => Navigator.maybePop(context),
+                            ),
+                          ),
+                          if (RideStages.isCancellable(status)) ...[
+                            const SizedBox(width: AppSpacing.xs),
+                            Expanded(
+                              child: AppButton(
+                                label: 'Cancel ride',
+                                variant: AppButtonVariant.secondary,
+                                destructive: true,
+                                onPressed: _cancel,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                      if (RideStages.isCancellable(status)) ...[
-                        const SizedBox(height: AppSpacing.xs),
-                        AppButton(
-                          label: 'Cancel ride',
-                          variant: AppButtonVariant.secondary,
-                          destructive: true,
-                          onPressed: _cancel,
-                        ),
-                      ],
                     ],
                   ],
                 ),

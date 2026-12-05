@@ -3,17 +3,15 @@ import 'package:provider/provider.dart';
 
 import '../../models/ride_request_record.dart';
 import '../../models/ride_stage.dart';
+import '../../providers/payment_provider.dart';
 import '../../providers/ride_provider.dart';
-import '../../theme/app_theme.dart';
-import '../../widgets/ui_kit.dart';
 import '../../theme/app_icons.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/fare_payment_panel.dart';
+import '../../widgets/ui_kit.dart';
 
-/// Trips — the website's `TripsView` + `TripDetail`, on the app's flat list
-/// language (hairline rows, no card per trip) with a detail sheet.
-///
-/// Every row is real: rides come from `GET /rides/my-rides` in the order the
-/// backend returns them. Nothing is scheduled, simulated or invented — the
-/// website has no scheduled-ride feature, so neither does the app.
+/// Trips — filterable ride history with trip details and direct Razorpay
+/// checkout for unpaid completed rides.
 class TripsScreen extends StatefulWidget {
   const TripsScreen({super.key});
 
@@ -22,8 +20,9 @@ class TripsScreen extends StatefulWidget {
 }
 
 class _TripsScreenState extends State<TripsScreen> {
-  /// Empty-state CTA: Home is the stack root — pop to it (never push a
-  /// second Home).
+  int _filterIndex = 0;
+  static const _filters = ['All', 'Active', 'Completed', 'Cancelled'];
+
   void _goHome() {
     Navigator.popUntil(context, (route) => route.isFirst);
   }
@@ -32,16 +31,35 @@ class _TripsScreenState extends State<TripsScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.read<RideProvider>().loadMyRides();
+      if (!mounted) return;
+      context.read<RideProvider>().loadMyRides();
+      context.read<PaymentProvider?>()?.loadPaymentData();
     });
   }
 
-  Future<void> _refresh() => context.read<RideProvider>().loadMyRides();
+  Future<void> _refresh() async {
+    await context.read<RideProvider>().loadMyRides();
+    if (!mounted) return;
+    await context.read<PaymentProvider?>()?.loadPaymentData();
+  }
+
+  List<RideRequestRecord> _applyFilter(List<RideRequestRecord> rides) {
+    return switch (_filterIndex) {
+      1 => rides.where((r) => !RideStages.isTerminal(r.status)).toList(),
+      2 => rides.where((r) => r.status == 'completed').toList(),
+      3 => rides
+          .where((r) => r.status == 'cancelled' || r.status == 'canceled')
+          .toList(),
+      _ => rides,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<RideProvider>();
+    final pay = context.watch<PaymentProvider?>();
     final rides = provider.myRides;
+    final filtered = _applyFilter(rides);
     final loading = provider.isLoadingRides && rides.isEmpty;
 
     return Scaffold(
@@ -66,19 +84,32 @@ class _TripsScreenState extends State<TripsScreen> {
                 backLabel: 'Home',
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.gutter,
+                0,
+                AppSpacing.gutter,
+                AppSpacing.sm,
+              ),
+              child: SegmentedTabs(
+                tabs: _filters,
+                activeIndex: _filterIndex,
+                onChanged: (i) => setState(() => _filterIndex = i),
+              ),
+            ),
             Expanded(
               child: loading
                   ? const Padding(
                       padding: EdgeInsets.symmetric(
                         horizontal: AppSpacing.gutter,
                       ),
-                      child: SkeletonRows(count: 5, height: 72),
+                      child: SkeletonRows(count: 5, height: 84),
                     )
                   : RefreshIndicator(
-                      color: AppColors.paper,
+                      color: AppColors.action,
                       backgroundColor: AppColors.surface,
                       onRefresh: _refresh,
-                      child: rides.isEmpty
+                      child: filtered.isEmpty
                           ? ListView(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: AppSpacing.gutter,
@@ -87,31 +118,39 @@ class _TripsScreenState extends State<TripsScreen> {
                               children: [
                                 EmptyState(
                                   icon: AppIcons.pickup,
-                                  title: 'No trips yet',
-                                  hint:
-                                      'Book your first ride from Home — it '
-                                      'will show up here with live status.',
-                                  action: AppButton(
-                                    label: 'Book a ride',
-                                    onPressed: () => _goHome(),
-                                  ),
+                                  title: rides.isEmpty
+                                      ? 'No trips yet'
+                                      : 'No ${_filters[_filterIndex].toLowerCase()} trips',
+                                  hint: rides.isEmpty
+                                      ? 'Book your first ride from Home — it '
+                                            'will show up here with live status.'
+                                      : 'Switch filter tabs to view other trips.',
+                                  action: rides.isEmpty
+                                      ? AppButton(
+                                          label: 'Book a ride',
+                                          onPressed: _goHome,
+                                        )
+                                      : null,
                                 ),
                               ],
                             )
-                          : ListView(
+                          : ListView.builder(
                               padding: const EdgeInsets.fromLTRB(
                                 AppSpacing.gutter,
                                 0,
                                 AppSpacing.gutter,
                                 AppSpacing.xl,
                               ),
-                              children: [
-                                for (final ride in rides)
-                                  _TripRow(
-                                    ride: ride,
-                                    onTap: () => _openDetail(ride),
-                                  ),
-                              ],
+                              itemCount: filtered.length,
+                              itemBuilder: (_, i) {
+                                final ride = filtered[i];
+                                final paid = pay?.isRidePaid(ride.id) ?? false;
+                                return _TripCard(
+                                  ride: ride,
+                                  paid: paid,
+                                  onTap: () => _openDetail(ride),
+                                );
+                              },
                             ),
                     ),
             ),
@@ -126,16 +165,20 @@ class _TripsScreenState extends State<TripsScreen> {
       context: context,
       showDragHandle: false,
       isScrollControlled: true,
-      builder: (sheetContext) => _TripDetailSheet(ride: ride),
+      builder: (_) => _TripDetailSheet(ride: ride),
     );
   }
 }
 
-/// One trip: id + status, the pickup → drop-off pair, tier and timestamp.
-class _TripRow extends StatelessWidget {
-  const _TripRow({required this.ride, required this.onTap});
+class _TripCard extends StatelessWidget {
+  const _TripCard({
+    required this.ride,
+    required this.paid,
+    required this.onTap,
+  });
 
   final RideRequestRecord ride;
+  final bool paid;
   final VoidCallback onTap;
 
   static String _dateLabel(DateTime? t) {
@@ -155,23 +198,53 @@ class _TripRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListRow(
+    final active = !RideStages.isTerminal(ride.status);
+
+    return AppCard(
       onTap: onTap,
-      title: 'Ride #${ride.id}',
-      emphasised: !RideStages.isTerminal(ride.status),
-      subtitle:
-          '${ride.rideOptionName ?? 'Standard'} · '
-          '${_dateLabel(ride.requestTime)}',
-      leading: const PlaceMark(marker: PlaceMarker.square, size: 18),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
+      emphasis: active,
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          StatusBadge(status: ride.status),
-          const SizedBox(width: AppSpacing.xxs),
-          const Icon(
-            AppIcons.forward,
-            size: 18,
-            color: AppColors.textSubtle,
+          Row(
+            children: [
+              Text('Ride #${ride.id}', style: AppType.smallStrong),
+              const SizedBox(width: AppSpacing.xs),
+              Text(
+                '· ${ride.isShared ? 'Carpool' : 'Private'}',
+                style: AppType.caption.copyWith(color: AppColors.textSecondary),
+              ),
+              const Spacer(),
+              StatusBadge(status: ride.status),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          RouteLeg(
+            pickup: ride.pickupLabel,
+            destination: ride.destinationLabel,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${ride.rideOptionName ?? 'Standard'} · '
+                  '${_dateLabel(ride.requestTime)}',
+                  style: AppType.caption.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+              if (ride.status == 'completed' && paid)
+                const StatusBadge(status: 'paid')
+              else if (ride.rideOptionPrice != null)
+                Text(
+                  ride.rideOptionPrice!,
+                  style: AppType.data.copyWith(fontSize: 13),
+                ),
+            ],
           ),
         ],
       ),
@@ -179,9 +252,6 @@ class _TripRow extends StatelessWidget {
   }
 }
 
-/// Trip detail — the website's `TripDetail`: route pair, fare, H3 cell and the
-/// assigned vehicle for the live ride, plus Cancel while the backend still
-/// allows it.
 class _TripDetailSheet extends StatelessWidget {
   const _TripDetailSheet({required this.ride});
 
@@ -193,8 +263,10 @@ class _TripDetailSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<RideProvider>();
+    final pay = context.watch<PaymentProvider?>();
     final isActiveRide = provider.currentRideId == ride.id;
     final vehicle = isActiveRide ? provider.assignedVehicle : null;
+    final alreadyPaid = pay?.isRidePaid(ride.id) ?? false;
 
     return SheetPanel(
       padding: const EdgeInsets.fromLTRB(
@@ -221,12 +293,17 @@ class _TripDetailSheet extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.md),
             InfoRow(
+              label: 'Mode',
+              value: ride.isShared ? 'Carpool' : 'Private ride',
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            InfoRow(
               label: 'Ride tier',
               value: ride.rideOptionName ?? 'Standard',
             ),
             if (ride.rideOptionPrice != null) ...[
               const SizedBox(height: AppSpacing.xs),
-              InfoRow(label: 'Fare', value: ride.rideOptionPrice!),
+              InfoRow(label: 'Fare range', value: ride.rideOptionPrice!),
             ],
             if (ride.h3Index != null) ...[
               const SizedBox(height: AppSpacing.xs),
@@ -241,15 +318,38 @@ class _TripDetailSheet extends StatelessWidget {
               InfoRow(label: 'Vehicle', value: vehicle.licensePlate),
               const SizedBox(height: AppSpacing.xs),
               InfoRow(label: 'Vehicle status', value: vehicle.status),
-              if (vehicle.lat != null && vehicle.lng != null) ...[
-                const SizedBox(height: AppSpacing.xs),
-                InfoRow(
-                  label: 'Position',
-                  value:
-                      '${vehicle.lat!.toStringAsFixed(4)}, '
-                      '${vehicle.lng!.toStringAsFixed(4)}',
+            ],
+            if (ride.status == 'completed') ...[
+              const SizedBox(height: AppSpacing.md),
+              if (alreadyPaid)
+                const StatusBanner(
+                  message: 'Fare paid and verified via Razorpay.',
+                  tone: AppColors.success,
+                  icon: AppIcons.checkCircle,
+                )
+              else
+                FarePaymentPanel(
+                  ride: ride,
+                  onPay: () async {
+                    final ok = await provider.payRideFare(ride);
+                    if (!context.mounted) return;
+                    if (ok) {
+                      context.read<PaymentProvider?>()?.loadPaymentData();
+                    }
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            ok
+                                ? 'Payment successful for Ride #${ride.id}.'
+                                : (provider.paymentError ??
+                                    'Payment not completed.'),
+                          ),
+                        ),
+                      );
+                  },
                 ),
-              ],
             ],
             const SizedBox(height: AppSpacing.lg),
             if (isActiveRide && !RideStages.isTerminal(ride.status))

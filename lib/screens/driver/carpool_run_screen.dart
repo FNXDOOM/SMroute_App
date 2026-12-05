@@ -7,19 +7,14 @@ import '../../models/shared_route.dart';
 import '../../models/vehicle_animation.dart' show distanceMeters;
 import '../../providers/driver_provider.dart';
 import '../../services/geocoding_service.dart';
+import '../../theme/app_icons.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/carpool_stop_list.dart';
 import '../../widgets/live_map.dart';
 import '../../widgets/ui_kit.dart';
-import '../../theme/app_icons.dart';
 
-/// Dedicated Carpool Run screen.
-///
-/// All carpool riding happens here, never on the normal dispatch board: the run
-/// is driven stop by stop through the backend's carpool endpoints (accept,
-/// announce, arrived, board, depart, drop-off, complete). Every action is
-/// guarded server-side, so this screen only offers the step the backend will
-/// accept next.
+/// Dedicated Carpool Run screen — interactive stop-by-stop & per-rider
+/// execution backed by the backend's guarded carpool endpoints.
 class CarpoolRunScreen extends StatefulWidget {
   const CarpoolRunScreen({super.key});
 
@@ -33,8 +28,6 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      // The console that pushed this screen owns the poll lifecycle, so this
-      // only kicks the board; it never stops polling on dispose.
       context.read<DriverProvider>().load();
     });
   }
@@ -52,49 +45,33 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
       );
   }
 
-  /// The rider to serve next, in route order (pickups before drop-offs).
-  RideRequestRecord? _nextRider(DriverProvider provider) {
-    final route = provider.assignedRoute;
-    final rides = provider.carpoolRides;
-    if (route == null || rides.isEmpty) return null;
-
-    final sequenceByRide = <int, int>{};
-    for (final stop in route.stops) {
-      if (!stop.isPickup) continue;
-      for (final rideId in stop.passengerIds) {
-        sequenceByRide.putIfAbsent(rideId, () => stop.sequence);
-      }
-    }
-    final ordered = [...rides]
-      ..sort(
-        (a, b) => (sequenceByRide[a.id] ?? 1 << 30).compareTo(
-          sequenceByRide[b.id] ?? 1 << 30,
-        ),
-      );
-
-    for (final ride in ordered) {
-      final stage = provider.carpoolStageFor(ride);
-      const done = {
-        CarpoolStage.droppedOff,
-        CarpoolStage.completed,
-        CarpoolStage.cancelled,
-      };
-      if (!done.contains(stage)) return ride;
-    }
-    return null;
-  }
-
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<DriverProvider>();
     final route = provider.assignedRoute;
     final vehicle = provider.myVehicle;
+    final nextStop = provider.nextCarpoolStop ?? provider.nextStop;
+
+    final anyBoarded = provider.carpoolRides.any(
+      (ride) => provider.carpoolStageFor(ride) == CarpoolStage.boarded,
+    );
+    final droppedCount = provider.carpoolRides.where((ride) {
+      const done = {
+        CarpoolStage.droppedOff,
+        CarpoolStage.completed,
+        CarpoolStage.cancelled,
+      };
+      return done.contains(provider.carpoolStageFor(ride));
+    }).length;
+    final allDropped =
+        provider.carpoolRides.isNotEmpty &&
+        droppedCount == provider.carpoolRides.length;
 
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
         child: RefreshIndicator(
-          color: AppColors.paper,
+          color: AppColors.action,
           backgroundColor: AppColors.surface,
           onRefresh: provider.load,
           child: ListView(
@@ -112,6 +89,12 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
                     ? 'No vehicle selected'
                     : '${vehicle.licensePlate} · ${vehicle.status}',
                 onBack: () => Navigator.maybePop(context),
+                actions: IconSquareButton(
+                  icon: AppIcons.refresh,
+                  tooltip: 'Refresh run',
+                  loading: provider.isLoading,
+                  onTap: provider.load,
+                ),
               ),
               const SizedBox(height: AppSpacing.lg),
               if (route == null || !provider.hasCarpoolRun)
@@ -123,7 +106,7 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
                       'assign a pooled route to your vehicle.',
                 )
               else ...[
-                _runHeader(provider, route),
+                _runHeader(provider, route, droppedCount),
                 if (route.needsReoptimization) ...[
                   const SizedBox(height: AppSpacing.sm),
                   const ErrorBanner(message: SharedRoute.recalculationWarning),
@@ -151,7 +134,7 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
                   segmentsMode:
                       provider.routeDisplay == RouteDisplayMode.segments,
                   routeStops: route.stops,
-                  nextStopSequence: provider.nextStop?.stop.sequence,
+                  nextStopSequence: nextStop?.stop.sequence,
                   onToggleSegments: provider.hasSegmentedRoute
                       ? provider.toggleRouteDisplay
                       : null,
@@ -166,34 +149,102 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
                   ],
                 ),
                 const SizedBox(height: AppSpacing.lg),
+
+                // ── Next Stop Command Card + single Depart button ──────────
+                if (provider.carpoolAccepted) ...[
+                  if (nextStop != null && !route.needsReoptimization)
+                    _NextStopCommandCard(
+                      nextStop: nextStop,
+                      provider: provider,
+                      onRun: _run,
+                    ),
+                  if (anyBoarded) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    AppButton(
+                      label: 'Start driving (depart with boarded riders)',
+                      icon: AppIcons.play,
+                      loading: provider.isBusy,
+                      onPressed: provider.isBusy
+                          ? null
+                          : () => _run(provider.departCarpoolRun, 'On the way'),
+                    ),
+                  ],
+                  const SizedBox(height: AppSpacing.lg),
+                ],
+
                 SheetHeader(
-                  eyebrow: 'Itinerary',
+                  eyebrow: 'Stop-by-stop itinerary',
                   title: 'Pickups and drop-offs',
                   subtitle: route.needsReoptimization
                       ? 'Route update pending'
-                      : provider.nextStop == null
+                      : nextStop == null
                       ? 'Every stop served'
-                      : 'Next: ${_kind(provider.nextStop!.stop)} · '
-                            '${provider.pendingStopCount} stop(s) to go',
+                      : 'Next: ${_kind(nextStop.stop)} · '
+                            '${provider.pendingStopCount} stop(s) remaining',
                   trailing: StatusBadge(status: route.problem),
                 ),
-                if (provider.nextStop != null) ...[
-                  const SizedBox(height: AppSpacing.xs),
-                  InfoRow(
-                    icon: AppIcons.clock,
-                    label: 'ETA to next stop',
-                    value: _eta(provider.nextStop!),
-                  ),
-                ],
                 const SizedBox(height: AppSpacing.sm),
+
                 CarpoolStopList(
-                  rows: _rows(provider, route),
+                  rows: _rows(provider, route, nextStop),
                   riderLabel: (id) => 'Rider #$id',
                   riderStatus: (id) => _stageLabel(provider, id),
                   emptyHint: 'Stops appear once this run is optimized.',
                 ),
-                const SizedBox(height: AppSpacing.lg),
-                if (provider.carpoolAccepted) ..._actions(provider),
+
+                if (provider.carpoolAccepted) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  AppCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Run completion',
+                                style: AppType.smallStrong,
+                              ),
+                            ),
+                            Text(
+                              '$droppedCount / ${provider.carpoolRides.length} dropped off',
+                              style: AppType.data.copyWith(
+                                fontSize: 13,
+                                color: allDropped
+                                    ? AppColors.success
+                                    : AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        AppButton(
+                          label: 'Complete route',
+                          icon: AppIcons.flag,
+                          variant: allDropped
+                              ? AppButtonVariant.primary
+                              : AppButtonVariant.secondary,
+                          loading: provider.isBusy,
+                          onPressed: provider.isBusy || !allDropped
+                              ? null
+                              : () => _run(
+                                  provider.completeCarpoolRun,
+                                  'Carpool run completed',
+                                ),
+                        ),
+                        if (!allDropped) ...[
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            'Every rider must be dropped off before the run can be completed.',
+                            style: AppType.caption.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ],
           ),
@@ -202,55 +253,87 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
     );
   }
 
-  Widget _runHeader(DriverProvider provider, SharedRoute route) {
+  Widget _runHeader(
+    DriverProvider provider,
+    SharedRoute route,
+    int droppedCount,
+  ) {
     final accepted = provider.carpoolAccepted;
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Text(
-                  'Route ${route.routeId}',
-                  style: AppType.smallStrong,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Route ${route.routeId}',
+                      style: AppType.smallStrong,
+                    ),
+                  ),
+                  StatusBadge(
+                    status: accepted
+                        ? (route.carpoolRunStatus == 'completed'
+                              ? 'completed'
+                              : 'accepted')
+                        : 'pending',
+                  ),
+                ],
               ),
-              StatusBadge(
-                status: accepted
-                    ? (route.carpoolRunStatus == 'completed'
-                          ? 'completed'
-                          : 'accepted')
-                    : 'pending',
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                '${route.problem.toUpperCase()} · '
+                '${(route.distanceMeters / 1000).toStringAsFixed(1)} km · '
+                '${accepted ? 'Run active' : 'Awaiting driver acceptance'}',
+                style: AppType.caption.copyWith(color: AppColors.textSecondary),
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.sm),
-          InfoRow(
-            icon: AppIcons.people,
-            label: 'Passengers',
-            value:
-                '${provider.carpoolRiderCount} / ${provider.carpoolCapacity} passengers',
-          ),
-          const SizedBox(height: AppSpacing.xxs),
-          InfoRow(
-            icon: Icons.drive_eta_outlined,
-            label: 'Driver acceptance',
-            value: accepted ? 'Accepted' : 'Waiting for you to accept',
-          ),
-          const SizedBox(height: AppSpacing.xxs),
-          InfoRow(
-            icon: AppIcons.route,
-            label: 'Route status',
-            value: '${route.problem.toUpperCase()} · ${route.routeStatus}',
-          ),
-        ],
-      ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Row(
+          children: [
+            Expanded(
+              child: MetricTile(
+                label: 'Riders',
+                value:
+                    '${provider.carpoolRiderCount}/${provider.carpoolCapacity}',
+                icon: AppIcons.people,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Expanded(
+              child: MetricTile(
+                label: 'Onboard',
+                value: '${provider.carpoolOnboardCount}',
+                icon: AppIcons.car,
+                accent: AppColors.action,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Expanded(
+              child: MetricTile(
+                label: 'Dropped',
+                value: '$droppedCount/${provider.carpoolRides.length}',
+                icon: AppIcons.checkCircle,
+                accent: AppColors.success,
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
-  List<CarpoolStopRow> _rows(DriverProvider provider, SharedRoute route) {
-    final nextSequence = provider.nextStop?.stop.sequence;
+  List<CarpoolStopRow> _rows(
+    DriverProvider provider,
+    SharedRoute route,
+    RouteNextStop? nextStop,
+  ) {
+    final nextSequence = nextStop?.stop.sequence;
     final rideById = {for (final ride in provider.carpoolRides) ride.id: ride};
     return [
       for (final stop in route.stops)
@@ -260,13 +343,108 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
           riders: stop.passengerIds,
           walkMeters: stop.isPickup ? _maxWalk(stop, rideById) : null,
           isNext: stop.sequence == nextSequence,
+          extraContent: !provider.carpoolAccepted || stop.passengerIds.isEmpty
+              ? null
+              : _stopRiderActions(provider, stop, rideById),
         ),
     ];
   }
 
-  /// The longest walk any rider at this pickup must make, from their original
-  /// pickup to the assigned stop. Straight line, matching the backend's own
-  /// 150 m rule.
+  Widget? _stopRiderActions(
+    DriverProvider provider,
+    RouteStop stop,
+    Map<int, RideRequestRecord> rideById,
+  ) {
+    final rows = <Widget>[];
+    for (final rideId in stop.passengerIds) {
+      final ride = rideById[rideId];
+      if (ride == null) continue;
+      final stage = provider.carpoolStageFor(ride);
+      final action = _actionForStopRider(provider, stop, ride, stage);
+      if (action == null) continue;
+      rows.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Rider #$rideId · ${stage.label}',
+                  style: AppType.caption.copyWith(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              if (action.call != null)
+                AppButton(
+                  label: action.label,
+                  icon: action.icon,
+                  expand: false,
+                  height: 36,
+                  loading: provider.isBusy,
+                  onPressed: provider.isBusy
+                      ? null
+                      : () => _run(action.call!, action.toast),
+                )
+              else
+                StatusBadge(status: stage.wire),
+            ],
+          ),
+        ),
+      );
+    }
+    if (rows.isEmpty) return null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
+  }
+
+  _RiderActionSpec? _actionForStopRider(
+    DriverProvider provider,
+    RouteStop stop,
+    RideRequestRecord ride,
+    CarpoolStage stage,
+  ) {
+    if (stop.isPickup) {
+      return switch (stage) {
+        CarpoolStage.assigned || CarpoolStage.driverAccepted => _RiderActionSpec(
+          label: 'Announce',
+          icon: AppIcons.navigation,
+          call: () => provider.announcePickup(ride),
+          toast: 'Notified rider #${ride.id} you are on the way',
+        ),
+        CarpoolStage.driverArriving => _RiderActionSpec(
+          label: 'Arrived',
+          icon: AppIcons.pin,
+          call: () => provider.markArrived(ride),
+          toast: 'Rider #${ride.id} told you have arrived',
+        ),
+        CarpoolStage.pickupReady => const _RiderActionSpec(
+          label: 'Waiting',
+          icon: AppIcons.hourglass,
+        ),
+        CarpoolStage.passengerConfirmed => _RiderActionSpec(
+          label: 'Boarded',
+          icon: AppIcons.personAdd,
+          call: () => provider.confirmBoarded(ride),
+          toast: 'Rider #${ride.id} is onboard',
+        ),
+        _ => null,
+      };
+    }
+
+    if (stop.isDestination) {
+      if (stage == CarpoolStage.boarded || stage == CarpoolStage.inTransit) {
+        return _RiderActionSpec(
+          label: 'Drop off',
+          icon: AppIcons.personRemove,
+          call: () => provider.confirmDropoff(ride),
+          toast: 'Rider #${ride.id} dropped off',
+        );
+      }
+    }
+    return null;
+  }
+
   static double? _maxWalk(RouteStop stop, Map<int, RideRequestRecord> rides) {
     double? worst;
     for (final rideId in stop.passengerIds) {
@@ -281,142 +459,183 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
     return worst;
   }
 
-  List<Widget> _actions(DriverProvider provider) {
-    final busy = provider.isBusy;
-    final next = _nextRider(provider);
-    final anyBoarded = provider.carpoolRides.any(
-      (ride) => provider.carpoolStageFor(ride) == CarpoolStage.boarded,
-    );
-    final allDropped =
-        provider.carpoolRides.isNotEmpty &&
-        provider.carpoolRides.every((ride) {
-          const done = {
-            CarpoolStage.droppedOff,
-            CarpoolStage.completed,
-            CarpoolStage.cancelled,
-          };
-          return done.contains(provider.carpoolStageFor(ride));
-        });
-    final widgets = <Widget>[];
-
-    if (next != null) {
-      final stage = provider.carpoolStageFor(next);
-      final (label, icon, action, success) = switch (stage) {
-        CarpoolStage.assigned || CarpoolStage.driverAccepted => (
-          'Start navigation',
-          AppIcons.navigation,
-          () => provider.announcePickup(next),
-          'Notified rider #${next.id} you are on the way',
-        ),
-        CarpoolStage.driverArriving => (
-          'Arrived at stop',
-          AppIcons.pin,
-          () => provider.markArrived(next),
-          'Rider #${next.id} told you have arrived',
-        ),
-        CarpoolStage.pickupReady => (
-          'Waiting for rider to confirm',
-          AppIcons.hourglass,
-          null,
-          '',
-        ),
-        CarpoolStage.passengerConfirmed => (
-          'Confirm passenger boarded',
-          AppIcons.personAdd,
-          () => provider.confirmBoarded(next),
-          'Rider #${next.id} is onboard',
-        ),
-        CarpoolStage.boarded => (
-          'Start driving',
-          AppIcons.play,
-          () => provider.departCarpoolRun(),
-          'On the way',
-        ),
-        CarpoolStage.inTransit => (
-          'Confirm passenger dropped off',
-          AppIcons.personRemove,
-          () => provider.confirmDropoff(next),
-          'Rider #${next.id} dropped off',
-        ),
-        _ => ('', null, null, ''),
-      };
-
-      if (label.isNotEmpty) {
-        widgets.add(
-          AppButton(
-            label: label,
-            icon: icon,
-            loading: busy,
-            onPressed: busy || action == null
-                ? null
-                : () => _run(action, success),
-          ),
-        );
-      }
-    }
-
-    if (anyBoarded) {
-      widgets.add(const SizedBox(height: AppSpacing.sm));
-      widgets.add(
-        AppButton(
-          label: 'Start driving',
-          icon: AppIcons.play,
-          variant: AppButtonVariant.secondary,
-          loading: busy,
-          onPressed: busy
-              ? null
-              : () => _run(provider.departCarpoolRun, 'On the way'),
-        ),
-      );
-    }
-
-    widgets.add(const SizedBox(height: AppSpacing.sm));
-    widgets.add(
-      AppButton(
-        label: 'Complete route',
-        icon: AppIcons.flag,
-        variant: AppButtonVariant.secondary,
-        loading: busy,
-        onPressed: busy || !allDropped
-            ? null
-            : () => _run(provider.completeCarpoolRun, 'Carpool run completed'),
-      ),
-    );
-    if (!allDropped) {
-      widgets.add(const SizedBox(height: AppSpacing.xs));
-      widgets.add(
-        Text(
-          'Every rider must be dropped off before the run can be completed.',
-          style: AppType.caption.copyWith(color: AppColors.textSecondary),
-        ),
-      );
-    }
-    return widgets;
-  }
-
   static String _kind(RouteStop stop) => switch (stop.waypointType) {
     'pickup' => 'Pickup ${stop.sequence + 1}',
     'destination' => 'Drop-off ${stop.sequence + 1}',
     _ => 'Stop ${stop.sequence + 1}',
   };
 
-  /// The rider's carpool stage, for the stop row's rider status.
   static String _stageLabel(DriverProvider provider, int rideId) {
     for (final ride in provider.carpoolRides) {
       if (ride.id == rideId) return provider.carpoolStageFor(ride).label;
     }
     return 'Unknown';
   }
+}
 
-  /// Straight-line distance to the next stop with the route's own average
-  /// speed, so the figure is an estimate until real navigation exists.
+class _RiderActionSpec {
+  const _RiderActionSpec({
+    required this.label,
+    this.icon,
+    this.call,
+    this.toast = '',
+  });
+
+  final String label;
+  final IconData? icon;
+  final Future<bool> Function()? call;
+  final String toast;
+}
+
+class _NextStopCommandCard extends StatelessWidget {
+  const _NextStopCommandCard({
+    required this.nextStop,
+    required this.provider,
+    required this.onRun,
+  });
+
+  final RouteNextStop nextStop;
+  final DriverProvider provider;
+  final Future<void> Function(Future<bool> Function(), String) onRun;
+
   static String _eta(RouteNextStop next) {
     final metres = next.distanceMeters;
-    if (metres == null) return 'Waiting for your position';
+    if (metres == null) return 'Push GPS for distance';
     final distance = metres >= 1000
         ? '${(metres / 1000).toStringAsFixed(1)} km'
         : '${(metres / 10).round() * 10} m';
     final minutes = next.minutes;
     return minutes == null ? distance : '$distance · ~$minutes min';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stop = nextStop.stop;
+    final rideById = {for (final r in provider.carpoolRides) r.id: r};
+
+    // Find the first actionable rider at this stop for a big thumb-friendly CTA.
+    Widget? primaryAction;
+    for (final id in stop.passengerIds) {
+      final ride = rideById[id];
+      if (ride == null) continue;
+      final stage = provider.carpoolStageFor(ride);
+      if (stop.isPickup) {
+        if (stage == CarpoolStage.assigned ||
+            stage == CarpoolStage.driverAccepted) {
+          primaryAction = AppButton(
+            label: 'Announce pickup · Rider #$id',
+            icon: AppIcons.navigation,
+            loading: provider.isBusy,
+            onPressed: provider.isBusy
+                ? null
+                : () => onRun(
+                    () => provider.announcePickup(ride),
+                    'Notified rider #$id you are on the way',
+                  ),
+          );
+          break;
+        }
+        if (stage == CarpoolStage.driverArriving) {
+          primaryAction = AppButton(
+            label: 'Arrived at stop · Rider #$id',
+            icon: AppIcons.pin,
+            loading: provider.isBusy,
+            onPressed: provider.isBusy
+                ? null
+                : () => onRun(
+                    () => provider.markArrived(ride),
+                    'Rider #$id told you have arrived',
+                  ),
+          );
+          break;
+        }
+        if (stage == CarpoolStage.passengerConfirmed) {
+          primaryAction = AppButton(
+            label: 'Confirm boarded · Rider #$id',
+            icon: AppIcons.personAdd,
+            loading: provider.isBusy,
+            onPressed: provider.isBusy
+                ? null
+                : () => onRun(
+                    () => provider.confirmBoarded(ride),
+                    'Rider #$id is onboard',
+                  ),
+          );
+          break;
+        }
+      } else if (stop.isDestination &&
+          (stage == CarpoolStage.boarded || stage == CarpoolStage.inTransit)) {
+        primaryAction = AppButton(
+          label: 'Confirm drop-off · Rider #$id',
+          icon: AppIcons.personRemove,
+          loading: provider.isBusy,
+          onPressed: provider.isBusy
+              ? null
+              : () => onRun(
+                  () => provider.confirmDropoff(ride),
+                  'Rider #$id dropped off',
+                ),
+        );
+        break;
+      }
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: AppRadius.card,
+        border: Border.all(color: AppColors.signal, width: 1.5),
+        boxShadow: AppShadows.sm,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: const BoxDecoration(
+                  color: AppColors.signal,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  '${stop.sequence + 1}',
+                  style: AppType.badge.copyWith(color: AppColors.onSignal),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SectionLabel('Next stop command'),
+                    Text(
+                      '${stop.isPickup ? 'Pickup' : 'Drop-off'} · '
+                      '${stop.passengerIds.length} '
+                      '${stop.passengerIds.length == 1 ? 'rider' : 'riders'}',
+                      style: AppType.smallStrong,
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                _eta(nextStop),
+                style: AppType.data.copyWith(
+                  fontSize: 12,
+                  color: AppColors.action,
+                ),
+              ),
+            ],
+          ),
+          if (primaryAction != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            primaryAction,
+          ],
+        ],
+      ),
+    );
   }
 }

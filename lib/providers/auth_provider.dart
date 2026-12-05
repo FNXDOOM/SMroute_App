@@ -21,6 +21,11 @@ class AuthProvider extends ChangeNotifier {
   // Two-step email sign-in for website accounts (Clerk emailed code).
   bool _awaitingEmailCode = false;
   String _pendingEmail = '';
+  bool _disposed = false;
+
+  void _safeNotify() {
+    if (!_disposed) notifyListeners();
+  }
 
   AuthProvider() {
     unawaited(restoreSession());
@@ -79,7 +84,7 @@ class AuthProvider extends ChangeNotifier {
 
   Future<void> restoreSession() async {
     _isBootstrapping = true;
-    notifyListeners();
+    _safeNotify();
 
     try {
       await _api.initialize();
@@ -129,7 +134,7 @@ class AuthProvider extends ChangeNotifier {
       _currentUser = null;
     } finally {
       _isBootstrapping = false;
-      notifyListeners();
+      _safeNotify();
     }
   }
 
@@ -377,6 +382,12 @@ class AuthProvider extends ChangeNotifier {
     }
     _currentUser = null;
     _error = null;
-    notifyListeners();
+    _safeNotify();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }

@@ -23,8 +23,29 @@ class PaymentProvider extends ChangeNotifier {
 
   /// Total rupees actually paid for rides (captures + completed checkouts).
   double get totalSpent => _transactions
-      .where((t) => t.isPaid && t.purpose == 'ride')
+      .where((t) => t.isPaid && PaymentTransaction.isRidePurpose(t.purpose))
       .fold(0.0, (sum, t) => sum + t.amount);
+
+  double get refundedTotal => _transactions
+      .where((t) => t.status == 'refunded')
+      .fold(0.0, (sum, t) => sum + t.amount);
+
+  int get paidCount => _transactions.where((t) => t.isPaid).length;
+
+  int get pendingCount => _transactions.where((t) => t.isPending).length;
+
+  /// Latest payment record for [rideId], or null when none exists yet.
+  PaymentTransaction? latestForRide(int rideId) {
+    PaymentTransaction? best;
+    for (final tx in _transactions) {
+      if (tx.rideRequestId != rideId) continue;
+      if (best == null || tx.id > best.id) best = tx;
+    }
+    return best;
+  }
+
+  bool isRidePaid(int rideId) =>
+      _transactions.any((t) => t.rideRequestId == rideId && t.isPaid);
 
   Future<void> loadPaymentData() async {
     _isLoading = true;
