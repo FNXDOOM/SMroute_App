@@ -61,14 +61,14 @@ class DriverProvider extends ChangeNotifier {
   /// Statuses that mean "this ride still needs driving".
   static const Set<String> _liveRideStatuses = {
     'pending',
-    'assigned',
-    'arriving',
-    'in_progress',
+    'clustered',
+    ..._activeRideStatuses,
   };
 
   static const Set<String> _activeRideStatuses = {
     'assigned',
     'arriving',
+    'ready_for_pickup',
     'in_progress',
   };
 
@@ -228,7 +228,8 @@ class DriverProvider extends ChangeNotifier {
   ) => _service.fetchPrivateTripGeometry(pickup, dropOff);
 
   List<RideRequestRecord> get normalPendingRides =>
-      _board.where((r) => !r.isShared && r.status == 'pending').toList()
+      _board.where((r) => !r.isShared &&
+          (r.status == 'pending' || r.status == 'clustered')).toList()
         ..sort((a, b) => b.id.compareTo(a.id));
 
   List<RideRequestRecord> get normalCompletedRides =>
@@ -679,7 +680,11 @@ class DriverProvider extends ChangeNotifier {
       final hasPrivateTrip = _board.any(
         (ride) =>
             !ride.isShared &&
-            ride.assignedVehicleId == vehicle.id &&
+            (ride.assignedVehicleId == vehicle.id ||
+                (ride.assignedVehicleId == null &&
+                    vehicle.assignedRouteId != null &&
+                    _assignedRoute?.routeId == vehicle.assignedRouteId &&
+                    _assignedRoute!.stops.any((stop) => stop.passengerIds.contains(ride.id)))) &&
             _activeRideStatuses.contains(ride.status),
       );
       final hasActiveCarpool =

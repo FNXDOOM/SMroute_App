@@ -375,14 +375,15 @@ void main() {
         boardRide(13, 'pending'),
         boardRide(14, 'completed'),
         boardRide(15, 'assigned'),
+        boardRide(16, 'ready_for_pickup'),
       ]);
 
       // Newest first within each group. Finished rides stay visible on the
       // board but are neither pending nor active — the driver's next-stop
       // callout relies on exactly that.
       expect(driver.pendingRides.map((ride) => ride.id), [13, 11]);
-      expect(driver.activeRides.map((ride) => ride.id), [15, 12]);
-      expect(driver.board.length, 5);
+      expect(driver.activeRides.map((ride) => ride.id), [16, 15, 12]);
+      expect(driver.board.length, 6);
     });
   });
 
@@ -470,6 +471,18 @@ void main() {
         expect(ride.hasActiveRide, isTrue);
       },
     );
+
+    test('pickup readiness survives restart and live updates', () {
+      final ride = RideProvider();
+      addTearDown(ride.dispose);
+      ride.debugSetRides([record(302, 'ready_for_pickup')]);
+      ride.restoreFromRidesForTest();
+      expect(ride.stage, BookingStage.arriving);
+      expect(ride.hasActiveRide, isTrue);
+      ride.debugSetRides([record(303, 'assigned')], currentRideId: 303);
+      ride.handleRideStatusUpdate('ready_for_pickup', 303);
+      expect(ride.activeRideRecord!.status, 'ready_for_pickup');
+    });
 
     // ── Derived map animation (RideVehicleAnimation) ────────────────────────
 

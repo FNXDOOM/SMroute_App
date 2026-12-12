@@ -165,12 +165,11 @@ class DriverService {
     );
   }
 
-  /// All rides (driver dispatch board). The backend caps this — the website
-  /// asks for 50.
+  /// The server pins active assignments ahead of offers and recent history.
   Future<List<RideRequestRecord>> fetchBoard({int limit = 50}) async {
     final response = await _api.getJson(
       '/rides/',
-      queryParameters: {'limit': limit},
+      queryParameters: {'limit': limit, 'include_offers': true},
     );
     final raw = response is List
         ? response
@@ -189,8 +188,7 @@ class DriverService {
     return items;
   }
 
-  /// Advances a ride's status. Completing/cancelling a ride also returns the
-  /// vehicle to idle (site `handleStatusUpdate`).
+  /// The server releases the vehicle in the same transaction as the ride.
   Future<void> updateRideStatus({
     required int rideId,
     required String status,
@@ -203,13 +201,5 @@ class DriverService {
         if (status == 'assigned' && vehicleId != null) 'vehicle_id': vehicleId,
       },
     );
-    if (vehicleId != null &&
-        (status == 'completed' || status == 'cancelled')) {
-      try {
-        await setVehicleStatus(vehicleId, 'idle');
-      } on ApiException {
-        // Vehicle status is a nicety here — never mask the ride update.
-      }
-    }
   }
 }

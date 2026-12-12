@@ -503,7 +503,7 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
                   _DriverRideCard(
                     ride: ride,
                     busy: provider.isBusy,
-                    onAccept: ride.status == 'pending'
+                    onAccept: ride.status == 'pending' || ride.status == 'clustered'
                         ? () => _accept(ride)
                         : null,
                     onAdvance: _nextStatus(ride.status) == null

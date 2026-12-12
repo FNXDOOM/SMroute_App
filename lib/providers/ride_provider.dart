@@ -338,7 +338,10 @@ class RideProvider extends ChangeNotifier {
   }) async {
     final keepBlocked =
         blocked ?? (_paymentPhase == PaymentPhase.reconciliationRequired);
-    final response = await _api.getJson('/payments/mine');
+    final response = await _api.getJson(
+      '/payments/mine',
+      queryParameters: {'ride_request_id': rideId},
+    );
     if (!_paymentContextMatches(rideId, revision)) return false;
     if (response is! List) {
       throw PaymentFlowException('Invalid payment history');
@@ -868,28 +871,10 @@ class RideProvider extends ChangeNotifier {
         _isOlderStatus(newStatus, activeRideRecord?.status)) {
       return;
     }
-    switch (newStatus) {
-      case 'assigned':
-        _stage = BookingStage.found;
-        break;
-      case 'arriving':
-        _stage = BookingStage.arriving;
-        break;
-      case 'in_progress':
-        // Treat "driver on trip" as still arriving for ETA display.
-        _stage = BookingStage.arriving;
-        break;
-      case 'completed':
-        _stage = BookingStage.completed;
-        _stopVehicleTracking(keepAttempts: true);
-        break;
-      case 'cancelled':
-        _stage = BookingStage.cancelled;
-        _stopVehicleTracking(keepAttempts: true);
-        break;
-      default:
-        return;
-    }
+    final stage = _stageForStatus(newStatus);
+    if (stage == null) return;
+    _stage = stage;
+    if (isRideTerminal) _stopVehicleTracking(keepAttempts: true);
     _lastPolledBackendStatus = newStatus;
     _applyStatusToRideRecord(newStatus);
     // Keep the poll running while a ride is active: the WS is a hint, the
@@ -1295,6 +1280,7 @@ class RideProvider extends ChangeNotifier {
       case 'assigned':
         return BookingStage.found;
       case 'arriving':
+      case 'ready_for_pickup':
       case 'in_progress':
         return BookingStage.arriving;
       case 'completed':
