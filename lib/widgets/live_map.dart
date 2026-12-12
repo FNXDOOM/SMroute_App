@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -29,15 +30,7 @@ class MapVehicle {
   });
 }
 
-/// Real interactive map — the Flutter counterpart of the website's MapLibre
-/// surface: dark neutral tiles, black/white markers, a route drawn as a solid
-/// white line with a soft dark casing (the site's "Uber-style clarity"), plus
-/// tap-to-pick and a locate action.
-///
-/// The basemap is resolved by [MapTiles], which prefers the website's own
-/// Stadia tiles served by the backend's authenticated proxy — so both clients
-/// draw the same map, and the API key stays server-side. A keyless dark raster
-/// is used only if that proxy can't serve tiles (README.md §Maps).
+/// Interactive map with road geometry, stop markers and live vehicles.
 class LiveMap extends StatefulWidget {
   const LiveMap({
     super.key,
@@ -68,6 +61,7 @@ class LiveMap extends StatefulWidget {
     this.vehicleAnimation,
     this.followVehicle = false,
     this.walkRoute = const [],
+    this.driverView = false,
   });
 
   final GeoPoint? pickup;
@@ -147,6 +141,10 @@ class LiveMap extends StatefulWidget {
   /// stop, drawn thinner and in the accent so it reads as walking, not driving.
   final List<GeoPoint> walkRoute;
 
+  /// Driver overview: load the street map immediately, show every stop, and fit
+  /// the camera to the trip and the reported vehicle position.
+  final bool driverView;
+
   @override
   State<LiveMap> createState() => _LiveMapState();
 }
@@ -162,6 +160,8 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
   String? _providerForSource;
   // flutter_map only closes clients it created itself; this one is ours.
   http.Client? _ownedTileClient;
+  final _resetStreetTiles = StreamController<void>.broadcast();
+  bool _streetTilesFailed = false;
 
   // ── Vehicle motion ────────────────────────────────────────────────────────
   //
@@ -212,7 +212,8 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
     _applyAnimation(widget.vehicleAnimation);
     _syncTicker();
 
-    final override = widget.tileSource;
+    final override =
+        widget.tileSource ?? (widget.driverView ? MapTiles.fallback : null);
     if (override != null) {
       _applySource(override);
     } else {
@@ -226,6 +227,8 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
   void dispose() {
     _ticker.dispose();
     _motionFrame.dispose();
+    _controller.dispose();
+    _resetStreetTiles.close();
     _ownedTileClient?.close();
     super.dispose();
   }
@@ -237,7 +240,7 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
     final present = <String>{};
 
     for (final vehicle in vehicles) {
-      if (!vehicle.lat.isFinite || !vehicle.lng.isFinite) continue;
+      if (!GeoPoint(vehicle.lat, vehicle.lng).isValid) continue;
       present.add(vehicle.id);
       final label = vehicle.label;
       if (label != null) _vehicleLabels[vehicle.id] = label;
@@ -430,47 +433,62 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
 
   /// Signature of the last camera fit, so we re-fit only when the geometry
   /// actually changes (never fighting the user's own panning).
-  String _lastFitSignature = '';
+  int? _lastFitSignature;
 
-  String get _fitSignature {
-    final segments = widget.routeSegments;
-    if (widget.segmentsMode && segments != null && segments.length > 1) {
-      final first = segments.first.first;
-      final last = segments.last.last;
-      return 'seg:${segments.length}:${first.lat},${first.lng}:'
-          '${last.lat},${last.lng}';
+  // Fit once when a vehicle first reports in. Subsequent GPS fixes move its
+  // marker without taking the camera away from a driver who has panned.
+  Iterable<MapVehicle> get _locatedVehicles => widget.vehicles.where(
+    (vehicle) => GeoPoint(vehicle.lat, vehicle.lng).isValid,
+  );
+
+  int get _fitSignature => Object.hash(
+    Object.hashAll(_tripPoints),
+    widget.driverView ? Object.hashAll(_locatedVehicles.map((v) => v.id)) : 0,
+    widget.cameraPadding,
+  );
+
+  Iterable<LatLng> get _tripPoints sync* {
+    for (final line in _routeLines) {
+      yield* line;
     }
-    final r = widget.route;
-    if (r.length >= 2) {
-      return 'r:${r.length}:${r.first.lat},${r.first.lng}:'
-          '${r.last.lat},${r.last.lng}';
+    final pickup = widget.pickup;
+    final destination = widget.destination;
+    if (pickup != null && pickup.isValid) {
+      yield LatLng(pickup.lat, pickup.lng);
     }
-    return 'p:${widget.pickup?.lat},${widget.pickup?.lng}:'
-        '${widget.destination?.lat},${widget.destination?.lng}';
+    if (destination != null && destination.isValid) {
+      yield LatLng(destination.lat, destination.lng);
+    }
+    if (widget.driverView) {
+      for (final stop in widget.routeStops) {
+        if (stop.point.isValid) yield LatLng(stop.point.lat, stop.point.lng);
+      }
+    }
+  }
+
+  CameraFit? _cameraFit() {
+    final points = {
+      ..._tripPoints,
+      if (widget.driverView)
+        for (final vehicle in _locatedVehicles) LatLng(vehicle.lat, vehicle.lng),
+    };
+    if (points.isEmpty || (!widget.driverView && points.length < 2)) return null;
+    return CameraFit.bounds(
+      bounds: LatLngBounds.fromPoints(points.toList()),
+      padding: widget.cameraPadding,
+      maxZoom: widget.driverView ? 16 : null,
+    );
   }
 
   void _fitToContent() {
-    if (!_ready) return;
-    final points = <LatLng>[
-      if (widget.segmentsMode && (widget.routeSegments?.length ?? 0) > 1)
-        ...[
-          for (final segment in widget.routeSegments!)
-            for (final point in segment) LatLng(point.lat, point.lng),
-        ]
-      else
-        ...widget.route.map((p) => LatLng(p.lat, p.lng)),
-      if (widget.pickup != null) LatLng(widget.pickup!.lat, widget.pickup!.lng),
-      if (widget.destination != null)
-        LatLng(widget.destination!.lat, widget.destination!.lng),
-    ];
-    if (points.length < 2) return;
-
-    _controller.fitCamera(
-      CameraFit.bounds(
-        bounds: LatLngBounds.fromPoints(points),
-        padding: widget.cameraPadding,
-      ),
-    );
+    if (!mounted || !_ready) return;
+    final fit = _cameraFit();
+    if (fit != null) {
+      _controller.fitCamera(fit);
+    } else if (widget.driverView) {
+      final center = widget.initialCenter;
+      _controller.move(LatLng(center.lat, center.lng), widget.initialZoom);
+    }
   }
 
   @override
@@ -484,7 +502,6 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
     _syncVehicles(widget.vehicles);
     _applyAnimation(widget.vehicleAnimation);
     _syncTicker();
-
 
     // Follow mode takes precedence over fitting: while a trip is in progress
     // the camera tracks the vehicle rather than the whole route. Ignored while
@@ -516,15 +533,16 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final routePoints = widget.route
-        .map((p) => LatLng(p.lat, p.lng))
-        .toList(growable: false);
-    final segmentPoints = _segmentPoints;
+    final routeLines = _routeLines;
+    final segmented =
+        widget.segmentsMode && (widget.routeSegments?.length ?? 0) > 1;
+    final showStops = widget.driverView || (segmented && routeLines.isNotEmpty);
     final walkPoints = widget.walkRoute
         .map((p) => LatLng(p.lat, p.lng))
         .toList(growable: false);
 
     final source = _source;
+    final usesOsmTiles = source?.id == MapTiles.fallback.id;
 
     final map = FlutterMap(
       mapController: _controller,
@@ -534,13 +552,13 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
           widget.initialCenter.lng,
         ),
         initialZoom: widget.initialZoom,
+        initialCameraFit: _ready ? null : _cameraFit(),
         minZoom: 3,
         maxZoom: 19,
-        backgroundColor: AppColors.surface,
+        backgroundColor: AppColors.surfaceAlt,
         onMapReady: () {
           _ready = true;
           _lastFitSignature = _fitSignature;
-          _fitToContent();
         },
         onTap: widget.onPick == null
             ? null
@@ -561,8 +579,18 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
             userAgentPackageName: 'com.example.finalyr_app',
             maxNativeZoom: 19,
             retinaMode: source.retina,
-            tileBuilder: (context, tile, tileImage) =>
-                _tileBuilder(context, tile, tileImage, source),
+            panBuffer: usesOsmTiles ? 0 : 1,
+            reset: widget.driverView ? _resetStreetTiles.stream : null,
+            evictErrorTileStrategy: widget.driverView
+                ? EvictErrorTileStrategy.dispose
+                : EvictErrorTileStrategy.none,
+            errorTileCallback: widget.driverView
+                ? (_, _, _) {
+                    if (mounted && !_streetTilesFailed) {
+                      setState(() => _streetTilesFailed = true);
+                    }
+                  }
+                : null,
           ),
 
         // Carpool walk from the original pickup to the assigned stop.
@@ -586,64 +614,44 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
         // Route: soft casing under a solid line (site recipe). A pooled ride in
         // segments mode applies the same recipe leg by leg, so the boardings
         // and drop-offs read in the order the vehicle serves them.
-        if (segmentPoints.isNotEmpty) ...[
+        if (routeLines.isNotEmpty) ...[
           PolylineLayer(
             polylines: [
-              for (final segment in segmentPoints)
+              for (final line in routeLines)
+                Polyline(points: line, strokeWidth: 9, color: AppColors.bg),
+            ],
+          ),
+          PolylineLayer(
+            polylines: [
+              for (var index = 0; index < routeLines.length; index++)
                 Polyline(
-                  points: segment,
-                  strokeWidth: 9,
-                  color: AppColors.bg,
+                  points: routeLines[index],
+                  strokeWidth: widget.driverView ? 5 : 4.5,
+                  color: segmented
+                      ? _segmentColor(index)
+                      : AppColors.route,
                 ),
-            ],
-          ),
-          PolylineLayer(
-            polylines: [
-              for (var index = 0; index < segmentPoints.length; index++)
-                Polyline(
-                  points: segmentPoints[index],
-                  strokeWidth: 4.5,
-                  color: _segmentColor(index),
-                ),
-            ],
-          ),
-        ] else if (routePoints.length >= 2) ...[
-          PolylineLayer(
-            polylines: [
-              Polyline(
-                points: routePoints,
-                strokeWidth: 9,
-                color: AppColors.bg,
-              ),
-            ],
-          ),
-          PolylineLayer(
-            polylines: [
-              Polyline(
-                points: routePoints,
-                strokeWidth: 4.5,
-                color: AppColors.route,
-              ),
             ],
           ),
         ],
 
-        // Numbered stops of the pooled route (segments mode only).
-        if (segmentPoints.isNotEmpty && widget.routeStops.isNotEmpty)
+        if (showStops && widget.routeStops.isNotEmpty)
           MarkerLayer(
             markers: [
               for (final stop in widget.routeStops)
-                Marker(
-                  point: LatLng(stop.point.lat, stop.point.lng),
-                  width: 26,
-                  height: 26,
-                  child: _StopMarker(
-                    label: '${stop.sequence + 1}',
-                    rounded: !stop.isDestination,
-                    isMine: stop.isMine ||
-                        stop.sequence == widget.nextStopSequence,
+                if (stop.point.isValid)
+                  Marker(
+                    point: LatLng(stop.point.lat, stop.point.lng),
+                    width: 28,
+                    height: 28,
+                    child: _StopMarker(
+                      label: '${stop.sequence + 1}',
+                      rounded: !stop.isDestination,
+                      isMine:
+                          stop.isMine ||
+                          stop.sequence == widget.nextStopSequence,
+                    ),
                   ),
-                ),
             ],
           ),
 
@@ -651,14 +659,14 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
         // listener and are not rebuilt on every animation frame.
         MarkerLayer(
           markers: [
-            if (widget.destination != null)
+            if (widget.destination?.isValid ?? false)
               Marker(
                 point: LatLng(widget.destination!.lat, widget.destination!.lng),
                 width: 26,
                 height: 26,
                 child: const _DestinationMarker(),
               ),
-            if (widget.pickup != null)
+            if (widget.pickup?.isValid ?? false)
               Marker(
                 point: LatLng(widget.pickup!.lat, widget.pickup!.lng),
                 width: 42,
@@ -674,7 +682,7 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
           builder: (context, _) => MarkerLayer(markers: _vehicleMarkers()),
         ),
 
-        if (widget.attribution && source != null)
+        if (widget.attribution && source != null && !usesOsmTiles)
           RichAttributionWidget(
             attributions: [
               for (final credit in source.attributions)
@@ -688,6 +696,74 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
     final surface = Stack(
       children: [
         Positioned.fill(child: map),
+        if (usesOsmTiles &&
+            (widget.attribution || widget.bottomControlsInset > 0))
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: widget.bottomControlsInset,
+            child: Align(
+              alignment: Alignment.bottomLeft,
+              child: ColoredBox(
+                color: AppColors.surface,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  child: Text(
+                    source!.attributions.single,
+                    style: AppType.caption.copyWith(fontSize: 11),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (widget.driverView)
+          Positioned(
+            top: AppSpacing.xs,
+            right: AppSpacing.xs,
+            child: IconButton.filled(
+              tooltip: widget.pickup == null &&
+                      widget.routeStops.isEmpty &&
+                      widget.route.isEmpty
+                  ? 'Center map'
+                  : 'Fit map to trip',
+              onPressed: _fitToContent,
+              style: IconButton.styleFrom(
+                backgroundColor: AppColors.surface,
+                foregroundColor: AppColors.action,
+                minimumSize: const Size.square(48),
+                side: const BorderSide(color: AppColors.border),
+                shape: const RoundedRectangleBorder(
+                  borderRadius: AppRadius.button,
+                ),
+              ),
+              icon: const Icon(AppIcons.locate, size: 20),
+            ),
+          ),
+        if (widget.driverView && _streetTilesFailed)
+          Positioned(
+            top: AppSpacing.xs,
+            left: AppSpacing.xs,
+            right: AppSpacing.huge,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  backgroundColor: AppColors.surface,
+                  minimumSize: const Size(0, 48),
+                  side: const BorderSide(color: AppColors.border),
+                ),
+                icon: const Icon(AppIcons.refresh, size: 16),
+                label: const Text('Retry street map'),
+                onPressed: () {
+                  setState(() => _streetTilesFailed = false);
+                  _resetStreetTiles.add(null);
+                },
+              ),
+            ),
+          ),
         if (widget.onToggleSegments != null &&
             (widget.routeSegments?.length ?? 0) > 1)
           Positioned(
@@ -785,44 +861,25 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
     );
   }
 
-  /// Places a tile on the canvas colour so a missing or slow tile can't flash
-  /// lighter squares against the black map, and lifts the fallback basemap's
-  /// near-black road casing so its streets are actually legible.
-  Widget _tileBuilder(
-    BuildContext context,
-    Widget tile,
-    TileImage tileImage,
-    MapTileSource source,
-  ) {
-    Widget result = ColoredBox(color: AppColors.bg, child: tile);
-    if (source.brighten) {
-      // out = in + 45 (per channel): #030303→#303030, #111111→#3E3E3E,
-      // #222222→#4F4F4F — roughly the website's #545454 road neutral.
-      const lift = 45.0;
-      result = ColorFiltered(
-        colorFilter: const ColorFilter.matrix(<double>[
-          1, 0, 0, 0, lift,
-          0, 1, 0, 0, lift,
-          0, 0, 1, 0, lift,
-          0, 0, 0, 1, 0,
-        ]),
-        child: result,
-      );
-    }
-    return result;
-  }
-
-  /// The pooled route's legs as map points, or empty when there is nothing to
-  /// draw leg by leg.
-  List<List<LatLng>> get _segmentPoints {
-    if (!widget.segmentsMode) return const [];
-    final segments = widget.routeSegments;
-    if (segments == null || segments.length < 2) return const [];
+  /// Fit the same lines we draw. Some driver plans contain separate legs but
+  /// no overview geometry; keep the legs separate rather than bridging gaps.
+  List<List<LatLng>> get _routeLines {
+    final route = widget.route.where((point) => point.isValid).toList();
+    final legs = widget.routeSegments ?? const [];
+    final showLegs =
+        (widget.segmentsMode && legs.length > 1) ||
+        (widget.driverView && route.length < 2);
+    final lines = showLegs
+        ? legs
+        : [route];
     return [
-      for (final segment in segments)
-        if (segment.length >= 2)
-          [for (final point in segment) LatLng(point.lat, point.lng)],
-    ];
+      for (final line in lines)
+        if (line.length >= 2)
+          [
+            for (final point in line)
+              if (point.isValid) LatLng(point.lat, point.lng),
+          ],
+    ].where((line) => line.length >= 2).toList();
   }
 
   /// Consecutive legs alternate blue and muted blue so they read as separate

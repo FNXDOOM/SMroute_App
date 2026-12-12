@@ -97,4 +97,4 @@ from its pre-change baseline.
 | Requests fail on a physical phone | You are probably pointing at `127.0.0.1`; rebuild with your LAN IP or the production origin |
 | "Sign-in did not complete" | The Clerk key is missing from the build config, or the backend lacks `CLERK_ALLOW_NATIVE_CLIENTS=true` |
 | Map is completely black | Tiles can't be fetched *and* the fallback is dark. Check `adb logcat \| grep "HTTP request failed"` — 401 means the token wasn't accepted by `/maps/stadia/resource`, 404/500 means the backend proxy (see [maps](./maps.md)) |
-| Map loads but looks empty/flat | You are on the brightened CARTO fallback: the app couldn't reach the backend tile proxy. Confirm the token is valid and the backend's `STADIA_API_KEY` is set |
+| Passenger map shows OpenStreetMap streets instead of Stadia | The backend tile proxy could not serve its probe tile. Confirm the session is valid and the backend's `STADIA_API_KEY` is set |

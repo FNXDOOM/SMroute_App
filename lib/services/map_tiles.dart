@@ -23,7 +23,6 @@ class MapTileSource {
     required this.attributions,
     this.headers = const <String, String>{},
     this.subdomains = const <String>[],
-    this.brighten = false,
     this.retina = true,
     this.retryOnServerError = false,
     this.usesSessionToken = false,
@@ -38,12 +37,6 @@ class MapTileSource {
   /// empty and relies on [usesSessionToken] instead.
   final Map<String, String> headers;
   final List<String> subdomains;
-
-  /// True for the keyless fallback, whose road casing is a near-black
-  /// `#111111`–`#222222` on a `#030303` base — invisible against our own black
-  /// canvas. [LiveMap] lifts it with a colour matrix so the roads read at
-  /// roughly the site's `#545454` instead of vanishing.
-  final bool brighten;
 
   /// Whether to request 2× tiles. Only safe where the tile host serves `{r}`.
   final bool retina;
@@ -105,11 +98,9 @@ class MapTiles {
   static const String stadiaTemplate = '{base}/maps/stadia/resource/'
       'tiles/alidade_smooth_dark/{z}/{x}/{y}.png';
 
-  /// Keyless fallback used only when the proxy can't serve tiles (offline, a
-  /// token that has expired, or the backend's Stadia key being unset). CARTO's
-  /// dark basemap is far too dark on its own, so it renders brightened.
+  /// The driver basemap and fallback for maps that normally use the proxy.
   static const String fallbackTemplate =
-      'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+      'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
   /// One known-good tile inside the service area, used to prove the proxy can
   /// actually deliver tiles before we commit to it.
@@ -130,12 +121,16 @@ class MapTiles {
   static String? lastProbeNote;
 
   static MapTileSource get fallback => const MapTileSource(
-        id: 'carto-dark',
-        label: 'Dark raster (keyless fallback)',
+        id: 'openstreetmap',
+        label: 'OpenStreetMap Standard',
         urlTemplate: fallbackTemplate,
-        subdomains: <String>['a', 'b', 'c', 'd'],
-        attributions: <String>['© OpenStreetMap contributors', '© CARTO'],
-        brighten: true,
+        attributions: <String>['© OpenStreetMap contributors · ODbL'],
+        headers: kIsWeb
+            ? <String, String>{}
+            : <String, String>{
+                'User-Agent': 'Smroute (+https://github.com/FNXDOOM/SMroute_App)',
+              },
+        retina: false,
       );
 
   /// The HTTP client a tile layer should use for [source]: live session-token

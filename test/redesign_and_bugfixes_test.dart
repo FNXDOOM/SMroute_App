@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -383,7 +384,7 @@ void main() {
       MapTiles.reset();
     });
 
-    testWidgets('DriverConsoleScreen renders stats and filter tabs cleanly', (tester) async {
+    testWidgets('DriverConsoleScreen renders the dispatch board and previews a carpool on its map', (tester) async {
       final api = ApiClient.withHttpClient(
         MockClient((request) async => _json([])),
         baseUrl: 'http://test.local',
@@ -420,7 +421,123 @@ void main() {
       expect(find.text('Active'), findsOneWidget);
       expect(find.text('Pending'), findsOneWidget);
       expect(find.text('Done'), findsOneWidget);
+
+      driver.debugSetAssignedRoute(SharedRoute.fromRoutePlanJson({
+        'route_id': 'console-preview',
+        'vehicle_id': 3,
+        'status': 'needs_reoptimization',
+        'geometry': const [],
+        'route_metadata': const {'carpool_run': true},
+        'waypoints': const [
+          {
+            'sequence': 0,
+            'lat': 12.9719,
+            'lng': 77.6412,
+            'waypoint_type': 'pickup',
+          },
+          {
+            'sequence': 1,
+            'lat': 12.9756,
+            'lng': 77.6066,
+            'waypoint_type': 'destination',
+          },
+        ],
+      }));
+      await tester.pump();
+      await tester.scrollUntilVisible(
+        find.text('New carpool run ready'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.byTooltip('Fit map to trip'), findsOneWidget);
+      expect(find.text('Numbered stops'), findsOneWidget);
+      expect(find.byType(PolylineLayer), findsNothing);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('private trip requests road geometry once across GPS updates', (
+      tester,
+    ) async {
+      var routeRequests = 0;
+      final api = ApiClient.withHttpClient(
+        MockClient((request) async {
+          if (request.url.path == '/routing/route') {
+            routeRequests++;
+            expect(request.url.queryParameters['from_lat'], '12.9719');
+            expect(request.url.queryParameters['to_lat'], '12.9756');
+            return _json({
+              'distanceMeters': 4000,
+              'durationSeconds': 600,
+              'geometry': [
+                [77.6412, 12.9719],
+                [77.63, 12.98],
+                [77.6066, 12.9756],
+              ],
+            });
+          }
+          return _json([]);
+        }),
+        baseUrl: 'http://test.local',
+      );
+      final auth = AuthProvider();
+      final driver = DriverProvider(auth, service: DriverService.withClient(api));
+      addTearDown(() {
+        driver.dispose();
+        auth.dispose();
+      });
+
+      await tester.binding.setSurfaceSize(const Size(360, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthProvider>.value(value: auth),
+            ChangeNotifierProvider<DriverProvider>.value(value: driver),
+          ],
+          child: MaterialApp(theme: AppTheme.dark, home: const DriverConsoleScreen()),
+        ),
+      );
+      await tester.pump();
+
+      const ride = RideRequestRecord(
+        id: 7,
+        pickupLat: 12.9719,
+        pickupLng: 77.6412,
+        destLat: 12.9756,
+        destLng: 77.6066,
+        status: 'assigned',
+        isShared: false,
+      );
+      const vehicle = DriverVehicle(
+        id: 3,
+        licensePlate: 'KA01AB1234',
+        capacity: 4,
+        status: 'active',
+        lat: 12.965,
+        lng: 77.652,
+      );
+      driver.debugSetBoard([ride], vehicle: vehicle);
+      await tester.pumpAndSettle();
+      expect(routeRequests, 1);
+      expect(
+        tester.widgetList<PolylineLayer>(find.byType(PolylineLayer)).last
+            .polylines.single.points.length,
+        3,
+      );
+
+      driver.debugSetBoard(
+        [ride.copyWithStatus('arriving')],
+        vehicle: vehicle.copyWith(lat: 12.970),
+      );
+      await tester.pumpAndSettle();
+      expect(routeRequests, 1);
+      await tester.ensureVisible(find.text('Explore map'));
+      await tester.pump();
+      await tester.tap(find.text('Explore map'));
+      await tester.pump();
+      expect(find.text('Done exploring'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
     });
 
     testWidgets('PaymentScreen renders hero card, metrics, and filter tabs', (tester) async {

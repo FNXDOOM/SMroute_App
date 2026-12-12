@@ -10,7 +10,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart';
 
+import 'package:finalyr_app/models/shared_route.dart';
 import 'package:finalyr_app/models/vehicle_animation.dart';
 import 'package:finalyr_app/services/geocoding_service.dart';
 import 'package:finalyr_app/services/map_tiles.dart';
@@ -64,6 +66,64 @@ VehicleAnimation _walk(List<GeoPoint> path, {String key = 'k1'}) =>
     );
 
 void main() {
+  testWidgets('driver overview fits stop-only plans and preserves manual pans', (
+    tester,
+  ) async {
+    const stop = RouteStop(
+      sequence: 0,
+      point: _pickup,
+      waypointType: 'pickup',
+      passengerCount: 1,
+      isMine: false,
+    );
+    var vehicle = const MapVehicle(id: '7', lat: 12.8617, lng: 77.6604);
+
+    Future<void> pumpOverview() => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 320,
+            child: LiveMap(
+              driverView: true,
+              height: 280,
+              routeStops: const [stop],
+              nextStopSequence: stop.sequence,
+              vehicles: [vehicle],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await pumpOverview();
+    await tester.pump();
+    final controller = tester.widget<FlutterMap>(find.byType(FlutterMap))
+        .mapController!;
+    final stopPosition = LatLng(_pickup.lat, _pickup.lng);
+    expect(find.text('1'), findsOneWidget);
+    expect(controller.camera.visibleBounds.contains(stopPosition), isTrue);
+    expect(
+      controller.camera.visibleBounds.contains(LatLng(vehicle.lat, vehicle.lng)),
+      isTrue,
+    );
+
+    const pannedCenter = LatLng(13.001, 77.62);
+    controller.move(pannedCenter, 16);
+    vehicle = const MapVehicle(id: '7', lat: 12.8675, lng: 77.6580);
+    await pumpOverview();
+    await tester.pump();
+    expect(controller.camera.center, pannedCenter);
+    expect(controller.camera.zoom, 16);
+
+    await tester.tap(find.byTooltip('Fit map to trip'));
+    await tester.pump();
+    expect(controller.camera.visibleBounds.contains(stopPosition), isTrue);
+    expect(
+      controller.camera.visibleBounds.contains(LatLng(vehicle.lat, vehicle.lng)),
+      isTrue,
+    );
+  });
+
   testWidgets('a new ride animation paints the car without animating it in',
       (tester) async {
     await _pumpMap(tester, animation: _walk(const [_approachStart, _pickup]));

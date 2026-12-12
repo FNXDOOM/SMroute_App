@@ -54,7 +54,7 @@ for the full route map and the honest list of gaps.
 | UI | Flutter (Material 3, dark theme), custom design system |
 | State | `provider` (`ChangeNotifier`), no second store |
 | Navigation | Named routes with an auth guard in `onGenerateRoute` |
-| Map | `flutter_map` ^8.3 (Stadia `alidade_smooth_dark` via the backend proxy; keyless CARTO fallback) |
+| Map | `flutter_map` ^8.3 (OpenStreetMap streets for drivers and as the fallback for the Stadia proxy) |
 | Location | `geolocator` ^14 (runtime permission, 12 s high-accuracy read) |
 | Networking | `http` via `ApiClient` (base URL, JWT header, 15 s timeout) |
 | Realtime | `web_socket_channel` → `/tracking/ws` and `/notifications/ws` |
@@ -188,7 +188,7 @@ test/                            # 168 widget, provider, model and motion tests
 | [docs/screens-and-flows.md](docs/screens-and-flows.md) | Route map, primary journey, feature status, honest gaps |
 | [docs/backend-contract.md](docs/backend-contract.md) | Auth flows, endpoint table, payment trust boundary, socket revocation |
 | [docs/design-system.md](docs/design-system.md) | Colour/type/spacing/motion tokens, `ui_kit` components |
-| [docs/maps.md](docs/maps.md) | Basemap resolution (Stadia proxy vs CARTO fallback), known backend issue |
+| [docs/maps.md](docs/maps.md) | Driver maps, basemap resolution and known backend issue |
 | [docs/live-ride-animation.md](docs/live-ride-animation.md) | Status-derived vehicle animation, route projection, motion mechanics |
 | [docs/security-and-reliability.md](docs/security-and-reliability.md) | Security review, 2026-11-24 audit findings and status, reliability behaviour, troubleshooting |
 | [docs/rfc-endpoint-registry.md](docs/rfc-endpoint-registry.md) | Proposed typed endpoint catalog (design RFC) |

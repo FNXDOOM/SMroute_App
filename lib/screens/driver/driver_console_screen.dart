@@ -8,7 +8,7 @@ import '../../providers/driver_provider.dart';
 import '../../services/geocoding_service.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/live_map.dart';
+import '../../widgets/driver_route_map.dart';
 import '../../widgets/ui_kit.dart';
 
 /// Driver console — vehicle command card, live telemetry, pooled/active trip
@@ -225,6 +225,13 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
     final activeRides = provider.normalActiveRides;
     final pendingRides = provider.normalPendingRides;
     final completedRides = provider.normalCompletedRides;
+    final privateTrip =
+        activeRides
+            .where(
+              (ride) => vehicle != null && ride.assignedVehicleId == vehicle.id,
+            )
+            .firstOrNull ??
+        activeRides.where((ride) => ride.assignedVehicleId == null).firstOrNull;
 
     final visibleBoard = switch (_boardTab) {
       1 => activeRides,
@@ -438,20 +445,21 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
               ] else if (provider.assignedRoute != null) ...[
                 _AssignedRoutePanel(provider: provider),
                 const SizedBox(height: AppSpacing.xl),
-              ] else if (activeRides.isNotEmpty) ...[
+              ] else if (privateTrip != null) ...[
                 _PrivateTripMapPanel(
-                  ride: activeRides.first,
-                  vehicle: vehicle,
+                  key: ValueKey(privateTrip.id),
+                  ride: privateTrip,
+                  provider: provider,
                 ),
                 const SizedBox(height: AppSpacing.xl),
               ] else if (!provider.isLoading && provider.error == null) ...[
-                const EmptyState(
-                  compact: true,
-                  icon: AppIcons.route,
-                  title: 'No route assigned',
-                  hint:
-                      'Your route map and ordered stops will appear here when dispatch assigns a route or you accept a trip.',
+                const SheetHeader(
+                  eyebrow: 'Map overview',
+                  title: 'Vehicle map',
+                  subtitle: 'No route assigned. New trips will appear here.',
                 ),
+                const SizedBox(height: AppSpacing.sm),
+                DriverRouteMap(vehicle: vehicle),
                 const SizedBox(height: AppSpacing.xl),
               ],
 
@@ -524,16 +532,51 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
   }
 }
 
-class _PrivateTripMapPanel extends StatelessWidget {
-  const _PrivateTripMapPanel({required this.ride, required this.vehicle});
+class _PrivateTripMapPanel extends StatefulWidget {
+  const _PrivateTripMapPanel({
+    super.key,
+    required this.ride,
+    required this.provider,
+  });
 
   final RideRequestRecord ride;
-  final dynamic vehicle;
+  final DriverProvider provider;
+
+  @override
+  State<_PrivateTripMapPanel> createState() => _PrivateTripMapPanelState();
+}
+
+class _PrivateTripMapPanelState extends State<_PrivateTripMapPanel> {
+  late Future<List<GeoPoint>> _geometry;
+
+  GeoPoint get _pickup => GeoPoint(widget.ride.pickupLat, widget.ride.pickupLng);
+  GeoPoint get _dropOff => GeoPoint(widget.ride.destLat, widget.ride.destLng);
+
+  @override
+  void initState() {
+    super.initState();
+    _geometry = _loadGeometry();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PrivateTripMapPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final previous = oldWidget.ride;
+    final ride = widget.ride;
+    if (previous.pickupLat != ride.pickupLat ||
+        previous.pickupLng != ride.pickupLng ||
+        previous.destLat != ride.destLat ||
+        previous.destLng != ride.destLng) {
+      _geometry = _loadGeometry();
+    }
+  }
+
+  Future<List<GeoPoint>> _loadGeometry() =>
+      widget.provider.fetchPrivateTripGeometry(_pickup, _dropOff);
 
   @override
   Widget build(BuildContext context) {
-    final lat = vehicle?.lat as double?;
-    final lng = vehicle?.lng as double?;
+    final ride = widget.ride;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -545,20 +588,37 @@ class _PrivateTripMapPanel extends StatelessWidget {
           trailing: StatusBadge(status: ride.status),
         ),
         const SizedBox(height: AppSpacing.sm),
-        LiveMap(
-          height: 210,
-          cameraPadding: const EdgeInsets.all(36),
-          pickup: GeoPoint(ride.pickupLat, ride.pickupLng),
-          destination: GeoPoint(ride.destLat, ride.destLng),
-          vehicles: [
-            if (lat != null && lng != null)
-              MapVehicle(
-                id: '${vehicle.id}',
-                lat: lat,
-                lng: lng,
-                label: vehicle.licensePlate as String?,
-              ),
-          ],
+        FutureBuilder<List<GeoPoint>>(
+          future: _geometry,
+          builder: (context, snapshot) {
+            final loading = snapshot.connectionState != ConnectionState.done;
+            final points = loading
+                ? const <GeoPoint>[]
+                : snapshot.data ?? const [];
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DriverRouteMap(
+                  pickup: _pickup,
+                  destination: _dropOff,
+                  privateRoute: points,
+                  vehicle: widget.provider.myVehicle,
+                ),
+                if (loading)
+                  const Padding(
+                    padding: EdgeInsets.only(top: AppSpacing.xs),
+                    child: Text('Loading road route…'),
+                  )
+                else if (points.length < 2)
+                  TextButton.icon(
+                    onPressed: () => setState(() => _geometry = _loadGeometry()),
+                    style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+                    icon: const Icon(AppIcons.refresh, size: 16),
+                    label: const Text('Road route unavailable · Retry'),
+                  ),
+              ],
+            );
+          },
         ),
       ],
     );
@@ -574,9 +634,6 @@ class _AssignedRoutePanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final route = provider.assignedRoute!;
     final next = provider.nextStop;
-    final vehicle = provider.myVehicle;
-    final lat = vehicle?.lat;
-    final lng = vehicle?.lng;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -594,26 +651,15 @@ class _AssignedRoutePanel extends StatelessWidget {
           const ErrorBanner(message: SharedRoute.recalculationWarning),
           const SizedBox(height: AppSpacing.sm),
         ],
-        LiveMap(
-          height: 230,
-          cameraPadding: const EdgeInsets.all(32),
-          route: route.navigationGeometry,
-          routeSegments: route.navigationLegPoints,
+        DriverRouteMap(
+          key: ValueKey(route.routeId),
+          pooledRoute: route,
+          vehicle: provider.myVehicle,
           segmentsMode: provider.routeDisplay == RouteDisplayMode.segments,
-          routeStops: route.stops,
           nextStopSequence: next?.stop.sequence,
           onToggleSegments: provider.hasSegmentedRoute
               ? provider.toggleRouteDisplay
               : null,
-          vehicles: [
-            if (lat != null && lng != null)
-              MapVehicle(
-                id: '${vehicle!.id}',
-                lat: lat,
-                lng: lng,
-                label: vehicle.licensePlate,
-              ),
-          ],
         ),
         const SizedBox(height: AppSpacing.sm),
         if (route.needsReoptimization)
@@ -686,31 +732,40 @@ class _CarpoolRunEntry extends StatelessWidget {
     final accepted = provider.carpoolAccepted;
     void open() => Navigator.pushNamed(context, '/carpool-run');
 
-    return AppCard(
-      onTap: open,
-      emphasis: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SheetHeader(
-            eyebrow: 'Carpool run',
-            title: accepted
-                ? 'Carpool run in progress'
-                : 'New carpool run ready',
-            subtitle:
-                '${provider.carpoolRiderCount} / ${provider.carpoolCapacity} passengers · '
-                '${route.stops.length} stops · '
-                '${(route.distanceMeters / 1000).toStringAsFixed(1)} km',
-            trailing: StatusBadge(status: accepted ? 'accepted' : 'pending'),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          AppButton(
-            label: accepted ? 'Open Carpool Run' : 'Review & accept run',
-            icon: AppIcons.route,
-            onPressed: open,
-          ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SheetHeader(
+          eyebrow: 'Carpool run',
+          title: accepted ? 'Carpool run in progress' : 'New carpool run ready',
+          subtitle:
+              '${provider.carpoolRiderCount} / ${provider.carpoolCapacity} passengers · '
+              '${route.stops.length} stops · '
+              '${(route.distanceMeters / 1000).toStringAsFixed(1)} km',
+          trailing: StatusBadge(status: accepted ? 'accepted' : 'pending'),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        if (route.needsReoptimization) ...[
+          const ErrorBanner(message: SharedRoute.recalculationWarning),
+          const SizedBox(height: AppSpacing.sm),
         ],
-      ),
+        DriverRouteMap(
+          key: ValueKey(route.routeId),
+          pooledRoute: route,
+          vehicle: provider.myVehicle,
+          nextStopSequence: provider.nextCarpoolStop?.stop.sequence,
+          segmentsMode: provider.routeDisplay == RouteDisplayMode.segments,
+          onToggleSegments: provider.hasSegmentedRoute
+              ? provider.toggleRouteDisplay
+              : null,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        AppButton(
+          label: accepted ? 'Open Carpool Run' : 'Review & accept run',
+          icon: AppIcons.route,
+          onPressed: open,
+        ),
+      ],
     );
   }
 }

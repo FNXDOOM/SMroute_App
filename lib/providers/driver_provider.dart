@@ -222,6 +222,11 @@ class DriverProvider extends ChangeNotifier {
           .toList()
         ..sort((a, b) => b.id.compareTo(a.id));
 
+  Future<List<GeoPoint>> fetchPrivateTripGeometry(
+    GeoPoint pickup,
+    GeoPoint dropOff,
+  ) => _service.fetchPrivateTripGeometry(pickup, dropOff);
+
   List<RideRequestRecord> get normalPendingRides =>
       _board.where((r) => !r.isShared && r.status == 'pending').toList()
         ..sort((a, b) => b.id.compareTo(a.id));

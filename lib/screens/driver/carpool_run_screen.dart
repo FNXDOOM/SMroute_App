@@ -10,7 +10,7 @@ import '../../services/geocoding_service.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/carpool_stop_list.dart';
-import '../../widgets/live_map.dart';
+import '../../widgets/driver_route_map.dart';
 import '../../widgets/ui_kit.dart';
 
 /// Dedicated Carpool Run screen — interactive stop-by-stop & per-rider
@@ -126,27 +126,16 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
                   ),
                 ],
                 const SizedBox(height: AppSpacing.lg),
-                LiveMap(
-                  height: 240,
-                  cameraPadding: const EdgeInsets.all(32),
-                  route: route.navigationGeometry,
-                  routeSegments: route.navigationLegPoints,
+                DriverRouteMap(
+                  key: ValueKey(route.routeId),
+                  pooledRoute: route,
+                  vehicle: vehicle,
                   segmentsMode:
                       provider.routeDisplay == RouteDisplayMode.segments,
-                  routeStops: route.stops,
                   nextStopSequence: nextStop?.stop.sequence,
                   onToggleSegments: provider.hasSegmentedRoute
                       ? provider.toggleRouteDisplay
                       : null,
-                  vehicles: [
-                    if (provider.vehiclePoint != null)
-                      MapVehicle(
-                        id: '${vehicle?.id ?? 'me'}',
-                        lat: provider.vehiclePoint!.lat,
-                        lng: provider.vehiclePoint!.lng,
-                        label: vehicle?.licensePlate ?? 'You',
-                      ),
-                  ],
                 ),
                 const SizedBox(height: AppSpacing.lg),
 

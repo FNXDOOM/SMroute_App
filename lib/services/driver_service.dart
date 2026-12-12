@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models/ride_request_record.dart';
 import '../services/api_client.dart';
 import '../services/geocoding_service.dart';
+import 'routing_service.dart';
 
 /// A vehicle from `GET /vehicle/` (backend VehicleResponse).
 class DriverVehicle {
@@ -131,6 +132,19 @@ class DriverService {
     } on ApiException {
       return null;
     }
+  }
+
+  Future<List<GeoPoint>> fetchPrivateTripGeometry(
+    GeoPoint pickup,
+    GeoPoint dropOff,
+  ) async {
+    final estimate = await RoutingService.route(
+      from: pickup,
+      to: dropOff,
+      client: _api,
+    );
+    return estimate?.geometry.where((point) => point.isValid).toList() ??
+        const [];
   }
 
   Future<void> setVehicleStatus(int vehicleId, String status) async {

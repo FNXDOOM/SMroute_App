@@ -87,7 +87,7 @@ Numbers use tabular figures; large amounts use Plex Mono at 600.
 - Accessibility: minimum 48px touch targets, visible focus, WCAG AA text contrast,
   semantics for live status, and layouts that remain usable at large text sizes.
 - The approved light theme is the current app theme. A separate dark theme is
-  not yet implemented. The existing map tile sources remain dark.
+  not yet implemented. Driver maps use a light street basemap.
 
 ## Change log
 

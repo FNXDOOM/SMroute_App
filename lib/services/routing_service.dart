@@ -63,9 +63,10 @@ class RoutingService {
     required GeoPoint from,
     required GeoPoint to,
     bool traffic = false,
+    ApiClient? client,
   }) async {
     try {
-      final json = await _api.getJson(
+      final json = await (client ?? _api).getJson(
         '/routing/route',
         queryParameters: {
           'from_lat': from.lat.toString(),

@@ -543,15 +543,6 @@ class _HomeScreenState extends State<HomeScreen> {
                               onTap: () => _go('/trips'),
                             ),
                           ),
-
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        'Map data © OpenStreetMap contributors · CARTO',
-                        style: AppType.caption.copyWith(
-                          color: AppColors.textDisabled,
-                          fontSize: 11,
-                        ),
-                      ),
                     ],
                   ),
                 ),

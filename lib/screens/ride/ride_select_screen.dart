@@ -311,6 +311,13 @@ class _RideSelectScreenState extends State<RideSelectScreen> {
                         onPressed: _useGps,
                       ),
                     ],
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      '© OpenStreetMap contributors · ODbL',
+                      style: AppType.caption.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
                   ],
                 ),
               ),

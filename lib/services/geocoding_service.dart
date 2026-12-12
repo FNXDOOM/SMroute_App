@@ -8,6 +8,8 @@ class GeoPoint {
 
   const GeoPoint(this.lat, this.lng);
 
+  bool get isValid => lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+
   /// True when the point is inside the backend's India service area
   /// (mirrors backend/utils/geo.py is_india_location — the backend remains
   /// authoritative and re-validates every ride write).
