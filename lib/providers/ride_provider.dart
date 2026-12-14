@@ -538,7 +538,9 @@ class RideProvider extends ChangeNotifier {
         _sharedRoute = null;
         _pickupWalkRoute = const [];
       } else {
-        final routeChanged = _sharedRoute?.routeId != route.routeId;
+        final routeChanged = _sharedRoute?.routeId != route.routeId ||
+            _sharedRoute?.revision != route.revision;
+        if (routeChanged) _pickupWalkRoute = const [];
         if (route.vehicleId > 0 && _assignedVehicle?.id != route.vehicleId) {
           _assignedVehicle = null;
         }

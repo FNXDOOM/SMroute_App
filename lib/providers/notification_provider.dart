@@ -10,7 +10,12 @@ import '../services/api_client.dart';
 enum NotifFilter { all, rides, promos, payments }
 
 class NotificationProvider extends ChangeNotifier {
-  final ApiClient _api = ApiClient.instance;
+  NotificationProvider({ApiClient? api}) : _api = api ?? ApiClient.instance;
+
+  final ApiClient _api;
+  int _unreadCount = 0;
+  int _session = 0;
+  int _revision = 0;
 
   void Function(String, int?)? onRideStatusUpdated;
 
@@ -30,13 +35,11 @@ class NotificationProvider extends ChangeNotifier {
   Timer? _reconnectTimer;
   bool _disposed = false;
 
-  static const int _maxReconnectAttempts = 3;
-
   NotifFilter get activeFilter => _filter;
   bool get isLoading => _isLoading;
   String? get error => _error;
 
-  int get unreadCount => _notifications.where((n) => !n.read).length;
+  int get unreadCount => _unreadCount;
 
   bool get isLoaded => _isLoaded;
   bool _isLoaded = false;
@@ -60,7 +63,31 @@ class NotificationProvider extends ChangeNotifier {
     }
   }
 
+  void _applyInbox(Map<String, dynamic> response) {
+    final raw = response['notifications'] as List<dynamic>? ?? const [];
+    final items = <AppNotification>[];
+    for (final entry in raw) {
+      if (entry is! Map<String, dynamic>) continue;
+      try {
+        items.add(AppNotification.fromJson(entry));
+      } on FormatException {
+        continue;
+      }
+    }
+    _unreadCount =
+        response['unread_count'] as int? ??
+        items.where((item) => !item.read).length;
+    _notifications
+      ..clear()
+      ..addAll(items);
+    _revision++;
+    _error = null;
+    _isLoaded = true;
+  }
+
   Future<void> loadNotifications({bool connectRealtime = true}) async {
+    final session = _session;
+    final revision = ++_revision;
     _isLoading = true;
     _error = null;
     notifyListeners();
@@ -70,60 +97,71 @@ class NotificationProvider extends ChangeNotifier {
         '/notifications/',
         queryParameters: {'limit': 100},
       );
+      if (_disposed || session != _session || revision != _revision) return;
       if (response is! Map<String, dynamic>) {
         throw const FormatException('Invalid notifications response');
       }
-      final raw = response['notifications'] as List<dynamic>? ?? const [];
-      final items = <AppNotification>[];
-      for (final entry in raw) {
-        if (entry is! Map<String, dynamic>) continue;
-        try {
-          items.add(AppNotification.fromJson(entry));
-        } on FormatException {
-          continue;
-        }
-      }
-      _notifications
-        ..clear()
-        ..addAll(items);
-
-      if (connectRealtime) {
-        await _connectRealtime();
-      }
+      _applyInbox(response);
     } on FormatException {
+      if (_disposed || session != _session || revision != _revision) return;
       _error = 'Unexpected server response.';
     } catch (error) {
-      _error = error is ApiException ? error.message : 'Unable to load notifications.';
+      if (_disposed || session != _session || revision != _revision) return;
+      _error = error is ApiException
+          ? error.message
+          : 'Unable to load notifications.';
     } finally {
-      _isLoading = false;
-      _isLoaded = true;
-      notifyListeners();
+      if (!_disposed && session == _session) {
+        _isLoading = false;
+        _isLoaded = true;
+        notifyListeners();
+        if (connectRealtime) await _connectRealtime();
+      }
     }
   }
 
   Future<void> markAllRead() async {
+    final session = _session;
+    final revision = _revision;
     try {
       await _api.patchJson('/notifications/read-all');
+      if (_disposed || session != _session) return;
+      if (revision != _revision) {
+        await loadNotifications(connectRealtime: false);
+        return;
+      }
+      _revision++;
+      _unreadCount = 0;
       for (final n in _notifications) {
         n.read = true;
       }
       notifyListeners();
     } catch (error) {
-      _error = error is ApiException ? error.message : 'Unable to mark notifications read.';
+      if (_disposed || session != _session) return;
+      _error = error is ApiException
+          ? error.message
+          : 'Unable to mark notifications read.';
       notifyListeners();
     }
   }
 
   Future<void> markRead(String notificationId) async {
+    final session = _session;
     try {
       await _api.patchJson('/notifications/$notificationId/read');
+      if (_disposed || session != _session) return;
       final index = _notifications.indexWhere((n) => n.id == notificationId);
-      if (index != -1) {
+      if (index != -1 && !_notifications[index].read) {
+        _revision++;
+        if (_unreadCount > 0) _unreadCount--;
         _notifications[index].read = true;
         notifyListeners();
       }
     } catch (error) {
-      _error = error is ApiException ? error.message : 'Unable to update notification.';
+      if (_disposed || session != _session) return;
+      _error = error is ApiException
+          ? error.message
+          : 'Unable to update notification.';
       notifyListeners();
     }
   }
@@ -135,6 +173,9 @@ class NotificationProvider extends ChangeNotifier {
   }
 
   void clear() {
+    _session++;
+    _unreadCount = 0;
+    _isLoading = false;
     _disconnectRealtime();
     _notifications.clear();
     _filter = NotifFilter.all;
@@ -145,7 +186,9 @@ class NotificationProvider extends ChangeNotifier {
 
   /// Reconnects when the auth token changes (login/logout/refresh).
   Future<void> reconnectIfTokenChanged() async {
+    final session = _session;
     final token = await _api.token;
+    if (_disposed || session != _session) return;
     if (token != _connectedToken) {
       _disconnectRealtime();
       if (token != null && token.isNotEmpty) {
@@ -156,34 +199,66 @@ class NotificationProvider extends ChangeNotifier {
 
   Future<void> _connectRealtime() async {
     if (_channel != null || _disposed) return;
+    final session = _session;
 
     // Backend requires the JWT as a `token` query param and will close the
     // socket immediately if it's missing — grab a CURRENT one before
     // connecting (a stored snapshot is stale within a minute).
-    final token = await _api.liveToken();
-    if (token == null || token.isEmpty) return;
+    String? token;
+    try {
+      token = await _api.liveToken();
+    } catch (_) {
+      if (!_disposed && session == _session) _scheduleReconnect();
+      return;
+    }
     // Dispose/clear may have landed during the token mint.
-    if (_disposed || _channel != null) return;
+    if (_disposed || session != _session || _channel != null) return;
+    if (token == null || token.isEmpty) {
+      _scheduleReconnect();
+      return;
+    }
 
     final wsUrl = _api.baseUrl
         .replaceFirst('https://', 'wss://')
         .replaceFirst('http://', 'ws://');
     // Correct backend path is /notifications/ws (mounted under the
     // /notifications router prefix) — not /notifications/ws/notifications.
-    final uri = Uri.parse('$wsUrl/notifications/ws').replace(
-      queryParameters: {'token': token},
-    );
+    final uri = Uri.parse(
+      '$wsUrl/notifications/ws',
+    ).replace(queryParameters: {'token': token});
     _connectedToken = token;
-    _channel = WebSocketChannel.connect(uri);
-    _socketSubscription = _channel!.stream.listen(
+    late final WebSocketChannel channel;
+    try {
+      channel = WebSocketChannel.connect(uri);
+    } catch (_) {
+      _scheduleReconnect();
+      return;
+    }
+    _channel = channel;
+    _socketSubscription = channel.stream.listen(
       (message) {
+        if (_disposed || channel != _channel) return;
         _reconnectAttempts = 0;
         try {
           final data = jsonDecode(message as String) as Map<String, dynamic>;
-          if (data['type'] == 'notification' && data['notification'] is Map<String, dynamic>) {
+          if (data['type'] == 'inbox') {
+            _applyInbox(data);
+            notifyListeners();
+            return;
+          }
+          if (data['type'] == 'notification' &&
+              data['notification'] is Map<String, dynamic>) {
             final raw = data['notification'] as Map<String, dynamic>;
             try {
-              _upsertNotification(AppNotification.fromJson(raw));
+              final item = AppNotification.fromJson(raw);
+              if (_notifications.any((n) => n.id == item.id)) return;
+              _revision++;
+              _unreadCount =
+                  data['unread_count'] as int? ??
+                  _unreadCount + (item.read ? 0 : 1);
+              _notifications.insert(0, item);
+              if (_notifications.length > 100) _notifications.removeLast();
+              notifyListeners();
             } on FormatException {
               return;
             }
@@ -191,13 +266,12 @@ class NotificationProvider extends ChangeNotifier {
             if (raw['notification_type'] == 'ride_status_updated') {
               // Backend serializes this field as `notification_metadata`,
               // not `metadata`. related_entity_id is the ride that changed.
-              final metadata = raw['notification_metadata'] as Map<String, dynamic>?;
+              final metadata =
+                  raw['notification_metadata'] as Map<String, dynamic>?;
               if (metadata != null && metadata['new_status'] != null) {
                 onRideStatusUpdated?.call(
                   metadata['new_status'].toString(),
-                  int.tryParse(
-                    raw['related_entity_id']?.toString() ?? '',
-                  ),
+                  int.tryParse(raw['related_entity_id']?.toString() ?? ''),
                 );
               }
             } else {
@@ -216,19 +290,29 @@ class NotificationProvider extends ChangeNotifier {
           // Ignore malformed socket payloads.
         }
       },
-      onError: (_) => _scheduleReconnect(),
-      onDone: () => _scheduleReconnect(),
+      onError: (_) {
+        if (channel == _channel) _scheduleReconnect();
+      },
+      onDone: () {
+        if (channel == _channel) _scheduleReconnect();
+      },
       cancelOnError: false,
+    );
+    // Handshake failures can reach both ready and the stream. Only the
+    // current channel may schedule a retry.
+    unawaited(
+      channel.ready.catchError((Object _) {
+        if (channel == _channel) _scheduleReconnect();
+      }),
     );
   }
 
   void _scheduleReconnect() {
     _disconnectChannelOnly();
     if (_disposed) return;
-    if (_reconnectAttempts >= _maxReconnectAttempts) return;
-    _reconnectAttempts++;
+    if (_reconnectAttempts < 15) _reconnectAttempts++;
     _reconnectTimer?.cancel();
-    // Linear backoff: 2s, 4s, 6s.
+    // Keep retrying after an outage, capped at one attempt every 30 seconds.
     _reconnectTimer = Timer(Duration(seconds: 2 * _reconnectAttempts), () {
       if (!_disposed) unawaited(_connectRealtime());
     });
@@ -251,16 +335,6 @@ class NotificationProvider extends ChangeNotifier {
     _disconnectChannelOnly();
     _connectedToken = null;
     _reconnectAttempts = 0;
-  }
-
-  void _upsertNotification(AppNotification notification) {
-    final index = _notifications.indexWhere((n) => n.id == notification.id);
-    if (index == -1) {
-      _notifications.insert(0, notification);
-    } else {
-      _notifications[index] = notification;
-    }
-    notifyListeners();
   }
 
   @override

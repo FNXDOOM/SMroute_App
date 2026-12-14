@@ -535,7 +535,8 @@ class DriverProvider extends ChangeNotifier {
         return;
       }
       final route = plan == null ? null : SharedRoute.fromRoutePlanJson(plan);
-      final routeChanged = route?.routeId != _assignedRoute?.routeId;
+      final routeChanged = route?.routeId != _assignedRoute?.routeId ||
+          route?.revision != _assignedRoute?.revision;
       _routeKey = routeId;
       _assignedRoute = route;
       // A new route (or one with nothing to segment) starts on the whole line.

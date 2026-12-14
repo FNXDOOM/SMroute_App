@@ -152,6 +152,7 @@ class RouteNextStop {
 /// the map keeps drawing the passenger's own line.
 class SharedRoute {
   final String routeId;
+  final int revision;
   final int vehicleId;
   final String provider;
 
@@ -200,6 +201,7 @@ class SharedRoute {
 
   const SharedRoute({
     required this.routeId,
+    this.revision = 0,
     required this.vehicleId,
     required this.provider,
     required this.problem,
@@ -332,6 +334,7 @@ class SharedRoute {
 
     return SharedRoute(
       routeId: (json['route_id'] ?? '').toString(),
+      revision: _asInt(json['route_revision']),
       vehicleId: _asInt(json['vehicle_id'], -1),
       provider: (json['provider'] ?? 'unknown').toString(),
       problem: (json['problem'] ?? 'pdp').toString(),
@@ -419,6 +422,7 @@ class SharedRoute {
 
     return SharedRoute(
       routeId: (json['route_id'] ?? '').toString(),
+      revision: _asInt(metadata['route_revision']),
       vehicleId: _asInt(json['vehicle_id'], -1),
       provider: (metadata['routing_provider'] ?? 'unknown').toString(),
       problem: (json['problem'] ?? metadata['problem'] ?? 'cvrp').toString(),
