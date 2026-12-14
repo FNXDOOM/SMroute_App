@@ -208,15 +208,16 @@ class _TripCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
             children: [
-              Text('Ride #${ride.id}', style: AppType.smallStrong),
-              const SizedBox(width: AppSpacing.xs),
               Text(
-                '· ${ride.isShared ? 'Carpool' : 'Private'}',
-                style: AppType.caption.copyWith(color: AppColors.textSecondary),
+                ride.isShared ? 'Carpool' : 'Private ride',
+                style: AppType.title,
               ),
-              const Spacer(),
               StatusBadge(status: ride.status),
             ],
           ),
@@ -230,7 +231,7 @@ class _TripCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  '${ride.rideOptionName ?? 'Standard'} · '
+                  '#${ride.id} · ${ride.rideOptionName ?? 'Standard'} · '
                   '${_dateLabel(ride.requestTime)}',
                   style: AppType.caption.copyWith(
                     color: AppColors.textSecondary,

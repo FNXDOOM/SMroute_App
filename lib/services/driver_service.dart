@@ -138,18 +138,10 @@ class DriverService {
     }
   }
 
-  Future<List<GeoPoint>> fetchPrivateTripGeometry(
+  Future<RouteEstimate?> fetchPrivateRoute(
     GeoPoint pickup,
     GeoPoint dropOff,
-  ) async {
-    final estimate = await RoutingService.route(
-      from: pickup,
-      to: dropOff,
-      client: _api,
-    );
-    return estimate?.geometry.where((point) => point.isValid).toList() ??
-        const [];
-  }
+  ) => RoutingService.route(from: pickup, to: dropOff, client: _api);
 
   Future<void> setVehicleStatus(int vehicleId, String status, {bool? onDuty}) async {
     await _api.patchJson(

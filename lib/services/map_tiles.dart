@@ -98,7 +98,7 @@ class MapTiles {
   static const String stadiaTemplate = '{base}/maps/stadia/resource/'
       'tiles/alidade_smooth_dark/{z}/{x}/{y}.png';
 
-  /// The driver basemap and fallback for maps that normally use the proxy.
+  /// Shared fallback when the authenticated proxy is unavailable.
   static const String fallbackTemplate =
       'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 

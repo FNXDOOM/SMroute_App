@@ -178,7 +178,7 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
     final vehicleLng = vehicle?.lng;
     final hasVehicle = vehicleLat != null && vehicleLng != null;
     final following = status == 'in_progress';
-    const sheetFraction = 0.64;
+    const sheetFraction = 0.54;
 
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -214,13 +214,17 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
             followVehicle: following,
             initialCenter: pickup,
             attribution: false,
-            cameraPadding: const EdgeInsets.fromLTRB(48, 132, 48, 300),
+            cameraPadding: EdgeInsets.fromLTRB(
+              42, (MediaQuery.paddingOf(context).top + 88).clamp(0.0, constraints.maxHeight * .25),
+              42, constraints.maxHeight * sheetFraction + 28,
+            ),
           ),
         ),
         topBar: Row(
           children: [
             IconSquareButton(
               icon: AppIcons.back,
+              round: true,
               tooltip: 'Back',
               onTap: () => Navigator.maybePop(context),
             ),
@@ -233,8 +237,7 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
                 ),
                 decoration: BoxDecoration(
                   color: AppColors.surface,
-                  borderRadius: AppRadius.all(AppRadius.md),
-                  border: Border.all(color: AppColors.border),
+                  borderRadius: AppRadius.all(28),
                   boxShadow: AppShadows.sm,
                 ),
                 child: Row(
@@ -281,6 +284,7 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
             const SizedBox(width: AppSpacing.xs),
             IconSquareButton(
               icon: AppIcons.refresh,
+              round: true,
               tooltip: 'Refresh status',
               loading: _refreshing,
               onTap: _refreshRide,
@@ -329,6 +333,7 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
                                 : (const {
                                         'assigned',
                                         'arriving',
+                                        'ready_for_pickup',
                                         'in_progress',
                                       }.contains(status)
                                       ? 'Assigned'

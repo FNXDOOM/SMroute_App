@@ -1,169 +1,238 @@
 import 'package:flutter/material.dart';
 
 import '../models/shared_route.dart';
-import '../services/driver_service.dart';
+import '../providers/driver_provider.dart';
 import '../services/geocoding_service.dart';
 import '../theme/app_icons.dart';
 import '../theme/app_theme.dart';
 import 'live_map.dart';
+import 'ui_kit.dart';
 
-/// Street map and marker key shared by the console and the carpool run.
+/// One continuous map behind the driver's next action and expandable itinerary.
 class DriverRouteMap extends StatefulWidget {
   const DriverRouteMap({
     super.key,
-    this.vehicle,
+    required this.provider,
+    required this.title,
+    required this.children,
     this.pickup,
     this.destination,
-    this.privateRoute = const [],
-    this.pooledRoute,
-    this.nextStopSequence,
-    this.segmentsMode = false,
-    this.onToggleSegments,
+    this.geometry = const [],
+    this.onVehicle,
+    this.panelHeight = 270,
   });
 
-  final DriverVehicle? vehicle;
+  final DriverProvider provider;
+  final String title;
+  final List<Widget> children;
   final GeoPoint? pickup;
   final GeoPoint? destination;
-  final List<GeoPoint> privateRoute;
-  final SharedRoute? pooledRoute;
-  final int? nextStopSequence;
-  final bool segmentsMode;
-  final VoidCallback? onToggleSegments;
+  final List<GeoPoint> geometry;
+  final VoidCallback? onVehicle;
+  final double panelHeight;
 
   @override
   State<DriverRouteMap> createState() => _DriverRouteMapState();
 }
 
 class _DriverRouteMapState extends State<DriverRouteMap> {
-  // A drag across the embedded preview scrolls the console until the driver
-  // explicitly wants to pan. The preview and camera controls stay mounted.
-  bool _exploring = false;
+  final _sheet = DraggableScrollableController();
+
+  @override
+  void dispose() {
+    _sheet.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final selectedVehicle = widget.vehicle;
-    final lat = selectedVehicle?.lat;
-    final lng = selectedVehicle?.lng;
-    final hasPosition =
-        lat != null && lng != null && GeoPoint(lat, lng).isValid;
-    final stops = widget.pooledRoute?.stops ?? const [];
-    final nextStopSequence = widget.nextStopSequence;
-
-    return Container(
-      decoration: AppDecor.card(),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          LayoutBuilder(
-            builder: (context, constraints) => LiveMap(
-              driverView: true,
-              fullBleed: true,
-              interactive: _exploring,
-              height: (constraints.maxWidth * 0.8).clamp(264.0, 390.0),
-              cameraPadding: const EdgeInsets.fromLTRB(30, 64, 64, 34),
-              pickup: widget.pickup,
-              destination: widget.destination,
-              route:
-                  widget.pooledRoute?.navigationGeometry ?? widget.privateRoute,
-              routeSegments: widget.pooledRoute?.navigationLegPoints,
-              routeStops: stops,
-              nextStopSequence: nextStopSequence,
-              segmentsMode: widget.segmentsMode,
-              vehicles: [
-                if (hasPosition)
-                  MapVehicle(id: '${selectedVehicle!.id}', lat: lat, lng: lng),
-              ],
+    final driver = widget.provider;
+    final car = driver.myVehicle;
+    final position = driver.vehiclePoint;
+    final route = driver.assignedRoute;
+    final next = driver.hasCarpoolRun
+        ? driver.nextCarpoolStop
+        : driver.nextStop;
+    final safe = MediaQuery.paddingOf(context);
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      body: LayoutBuilder(
+        builder: (context, bounds) {
+          final height = bounds.maxHeight;
+          final initial = ((widget.panelHeight + safe.bottom) / height).clamp(
+            .30,
+            .54,
+          );
+          final collapsed = (100 / height).clamp(.12, .27);
+          const expanded = .92;
+          return MapFirstScaffold(
+            map: ListenableBuilder(
+              listenable: _sheet,
+              builder: (context, _) {
+                final size = _sheet.isAttached ? _sheet.size : initial;
+                final inset = height * size;
+                // A fully opened itinerary covers the map. Keep its overview
+                // stable while scrolling and avoid fitting into a tiny strip.
+                final fitBottom = (height * initial + 36).clamp(
+                  0.0,
+                  height * .57,
+                );
+                return LiveMap(
+                  fullBleed: true,
+                  driverView: true,
+                  bottomControlsInset: inset,
+                  cameraPadding: EdgeInsets.fromLTRB(
+                    38,
+                    (safe.top + 98).clamp(0.0, height * .28),
+                    76,
+                    fitBottom,
+                  ),
+                  pickup: route == null ? widget.pickup : null,
+                  destination: route == null ? widget.destination : null,
+                  route: route?.navigationGeometry ?? widget.geometry,
+                  routeStops: route?.stops ?? const [],
+                  routeSegments: route?.navigationLegPoints,
+                  nextStopSequence: next?.stop.sequence,
+                  segmentsMode:
+                      driver.routeDisplay == RouteDisplayMode.segments,
+                  onToggleSegments: driver.hasSegmentedRoute
+                      ? driver.toggleRouteDisplay
+                      : null,
+                  vehicles: [
+                    if (car != null && position != null && position.isValid)
+                      MapVehicle(
+                        id: '${car.id}',
+                        lat: position.lat,
+                        lng: position.lng,
+                      ),
+                  ],
+                );
+              },
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.sm,
-              vertical: AppSpacing.xs,
-            ),
-            child: Wrap(
-              spacing: AppSpacing.md,
-              runSpacing: AppSpacing.xs,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            topBar: Row(
               children: [
-                if (widget.pickup?.isValid ?? false)
-                  const _MapKey(AppIcons.pickup, 'Pickup', AppColors.route),
-                if (widget.destination?.isValid ?? false)
-                  const _MapKey(
-                    Icons.square_rounded,
-                    'Drop-off',
-                    AppColors.warning,
+                Material(
+                  elevation: 3,
+                  shadowColor: AppColors.overlay,
+                  color: AppColors.surface,
+                  shape: const CircleBorder(),
+                  child: BackButton(
+                    onPressed: () => Navigator.maybePop(context),
                   ),
-                if (stops.isNotEmpty)
-                  const _MapKey(
-                    AppIcons.timeline,
-                    'Numbered stops',
-                    AppColors.route,
-                  ),
-                if (nextStopSequence != null)
-                  _MapKey(
-                    AppIcons.navigation,
-                    'Next stop: ${nextStopSequence + 1}',
-                    AppColors.warning,
-                  ),
-                _MapKey(
-                  AppIcons.car,
-                  hasPosition
-                      ? 'Your vehicle'
-                      : selectedVehicle == null
-                      ? 'No vehicle selected'
-                      : 'Waiting for vehicle GPS',
-                  hasPosition ? AppColors.route : AppColors.textSecondary,
                 ),
-                TextButton.icon(
-                  onPressed: () => setState(() => _exploring = !_exploring),
-                  style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
-                  icon: Icon(
-                    _exploring ? AppIcons.check : AppIcons.map,
-                    size: 16,
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Material(
+                    elevation: 3,
+                    shadowColor: AppColors.overlay,
+                    color: AppColors.surface,
+                    borderRadius: AppRadius.all(24),
+                    child: InkWell(
+                      borderRadius: AppRadius.all(24),
+                      onTap: widget.onVehicle,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 7,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              AppIcons.vehicle,
+                              size: 20,
+                              color: car?.status == 'active'
+                                  ? AppColors.success
+                                  : AppColors.textSecondary,
+                            ),
+                            const SizedBox(width: 9),
+                            Flexible(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    widget.title,
+                                    style: AppType.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  Text(
+                                    car?.licensePlate ?? 'Choose vehicle',
+                                    style: AppType.data.copyWith(fontSize: 12),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (widget.onVehicle != null)
+                              const Icon(Icons.expand_more, size: 19),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                  label: Text(_exploring ? 'Done exploring' : 'Explore map'),
                 ),
-                if (widget.onToggleSegments != null)
-                  TextButton.icon(
-                    onPressed: widget.onToggleSegments,
-                    style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
-                    icon: Icon(
-                      widget.segmentsMode ? AppIcons.route : AppIcons.timeline,
-                      size: 16,
-                    ),
-                    label: Text(
-                      widget.segmentsMode ? 'Whole route' : 'Show legs',
-                    ),
+                const SizedBox(width: 8),
+                Material(
+                  elevation: 3,
+                  shadowColor: AppColors.overlay,
+                  color: AppColors.surface,
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    tooltip: 'Refresh dispatch',
+                    onPressed: driver.isLoading ? null : driver.load,
+                    icon: const Icon(AppIcons.refresh, size: 19),
                   ),
+                ),
               ],
             ),
-          ),
-        ],
+            sheet: DraggableScrollableSheet(
+              controller: _sheet,
+              initialChildSize: initial,
+              minChildSize: collapsed,
+              maxChildSize: expanded,
+              snap: true,
+              snapSizes: [initial],
+              builder: (context, scroll) => DecoratedBox(
+                decoration: AppDecor.floating(topOnly: true),
+                child: Material(
+                  color: Colors.transparent,
+                  child: ListView(
+                    controller: scroll,
+                    padding: EdgeInsets.fromLTRB(20, 0, 20, safe.bottom + 28),
+                    children: [
+                      Semantics(
+                        button: true,
+                        label: 'Expand or collapse trip details',
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            final target = _sheet.size > initial + .03
+                                ? initial
+                                : expanded;
+                            if (MediaQuery.disableAnimationsOf(context)) {
+                              _sheet.jumpTo(target);
+                            } else {
+                              _sheet.animateTo(
+                                target,
+                                duration: const Duration(milliseconds: 240),
+                                curve: Curves.easeOutCubic,
+                              );
+                            }
+                          },
+                          child: const Center(child: SheetGrabber()),
+                        ),
+                      ),
+                      ...widget.children,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
-}
-
-class _MapKey extends StatelessWidget {
-  const _MapKey(this.icon, this.label, this.color);
-
-  final IconData icon;
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Icon(icon, color: color, size: 15),
-      const SizedBox(width: AppSpacing.xxs),
-      Flexible(
-        child: Text(
-          label,
-          style: AppType.caption.copyWith(color: AppColors.textSecondary),
-        ),
-      ),
-    ],
-  );
 }

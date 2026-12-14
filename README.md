@@ -54,7 +54,7 @@ for the full route map and the honest list of gaps.
 | UI | Flutter (Material 3, dark theme), custom design system |
 | State | `provider` (`ChangeNotifier`), no second store |
 | Navigation | Named routes with an auth guard in `onGenerateRoute` |
-| Map | `flutter_map` ^8.3 (OpenStreetMap streets for drivers and as the fallback for the Stadia proxy) |
+| Map | `flutter_map` ^8.3 (shared Stadia basemap for riders and drivers, with OpenStreetMap fallback) |
 | Location | `geolocator` ^14 (runtime permission, 12 s high-accuracy read) |
 | Networking | `http` via `ApiClient` (base URL, JWT header, 15 s timeout) |
 | Realtime | `web_socket_channel` → `/tracking/ws` and `/notifications/ws` |

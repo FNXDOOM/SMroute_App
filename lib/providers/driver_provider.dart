@@ -13,6 +13,7 @@ import '../services/api_client.dart';
 import '../services/carpool_service.dart';
 import '../services/driver_service.dart';
 import '../services/geocoding_service.dart';
+import '../services/routing_service.dart';
 
 /// Driver mode state — the mobile twin of the website's DriverView:
 ///
@@ -252,10 +253,10 @@ class DriverProvider extends ChangeNotifier {
           .toList()
         ..sort((a, b) => b.id.compareTo(a.id));
 
-  Future<List<GeoPoint>> fetchPrivateTripGeometry(
+  Future<RouteEstimate?> fetchPrivateRoute(
     GeoPoint pickup,
     GeoPoint dropOff,
-  ) => _service.fetchPrivateTripGeometry(pickup, dropOff);
+  ) => _service.fetchPrivateRoute(pickup, dropOff);
 
   List<RideRequestRecord> get normalPendingRides =>
       _board.where((r) => !r.isShared &&

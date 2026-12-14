@@ -1,11 +1,10 @@
 # Maps
 
-The Driver Console and Carpool Run load [OpenStreetMap Standard](https://www.openstreetmap.org/copyright)
-directly. The preview keeps the console scrollable; **Explore map** enables
-panning and zooming, and the crosshair fits the trip and the reported vehicle
-position. If street tiles fail, drivers can retry without losing trip markers.
+The Driver Console and Carpool Run keep a pannable map behind the draggable
+trip sheet. **Follow vehicle** tracks the live marker until the driver pans.
+**Fit map to trip** returns to the overview. Tile retries preserve the markers.
 
-Passenger maps prefer Stadia `alidade_smooth_dark` through the authenticated
+Passenger and driver maps prefer Stadia `alidade_smooth_dark` through the authenticated
 backend proxy (`GET /maps/stadia/resource/tiles/alidade_smooth_dark/{z}/{x}/{y}.png`).
 The app sends its session bearer token; the Stadia API key stays server-side.
 When there is no token or the proxy probe fails, the app also uses OpenStreetMap

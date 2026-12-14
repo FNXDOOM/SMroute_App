@@ -1007,6 +1007,7 @@ class IconSquareButton extends StatelessWidget {
     this.badgeCount = 0,
     this.tooltip,
     this.size = 44,
+    this.round = false,
     this.solid = false,
     this.loading = false,
     this.color,
@@ -1017,6 +1018,7 @@ class IconSquareButton extends StatelessWidget {
   final int badgeCount;
   final String? tooltip;
   final double size;
+  final bool round;
 
   /// Solid white tile with black icon (primary map action).
   final bool solid;
@@ -1030,13 +1032,13 @@ class IconSquareButton extends StatelessWidget {
     final button = PressableScale(
       onTap: loading ? null : onTap,
       child: Container(
-        width: size,
-        height: size,
+        width: round && size < 48 ? 48 : size,
+        height: round && size < 48 ? 48 : size,
         decoration: BoxDecoration(
-          color: solid ? AppColors.paper : AppColors.bg,
-          borderRadius: AppRadius.all(AppRadius.md),
-          border: solid ? null : Border.all(color: AppColors.border),
-          boxShadow: solid ? AppShadows.sm : null,
+          color: solid ? AppColors.paper : round ? AppColors.surface : AppColors.bg,
+          borderRadius: AppRadius.all(round ? AppRadius.pill : AppRadius.md),
+          border: solid || round ? null : Border.all(color: AppColors.border),
+          boxShadow: solid || round ? AppShadows.sm : null,
         ),
         child: Stack(
           alignment: Alignment.center,

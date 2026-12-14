@@ -27,6 +27,7 @@ class RideStages {
   /// unexpected status can never crash the stepper.
   static int indexOf(String? status) {
     final key = (status ?? '').toLowerCase();
+    if (key == 'ready_for_pickup') return keys.indexOf('arriving');
     final index = keys.indexOf(key);
     if (index != -1) return index;
     // Cancelled rides never reach "delivered"; keep them at the start.
@@ -37,6 +38,7 @@ class RideStages {
   /// Human label for a backend status (site: `RIDE_STAGE_LABELS[status]`).
   static String labelOf(String? status) {
     final key = (status ?? '').toLowerCase();
+    if (key == 'ready_for_pickup') return 'At pickup';
     final index = keys.indexOf(key);
     if (index != -1) return labels[index];
     if (key.isEmpty) return 'Requested';

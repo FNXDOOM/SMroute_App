@@ -249,7 +249,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final provider = context.watch<RideProvider>();
     final active = provider.activeRideRecord;
     final hasRide = provider.currentRideId != null;
-    final sheetFraction = hasRide ? 0.56 : 0.52;
+    final sheetFraction = hasRide ? 0.48 : 0.46;
 
     final pickupPoint =
         provider.pickupPoint ??
@@ -323,7 +323,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     initialCenter:
                         pickupPoint ?? GeocodingService.defaultPickup,
                     attribution: false,
-                    cameraPadding: const EdgeInsets.fromLTRB(48, 132, 48, 300),
+                    cameraPadding: EdgeInsets.fromLTRB(
+                      42, (MediaQuery.paddingOf(context).top + 98).clamp(0.0, constraints.maxHeight * .28),
+                      54, constraints.maxHeight * sheetFraction + 32,
+                    ),
                   ),
                 ),
                 topBar: _MapTopBar(
@@ -346,10 +349,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       AppSpacing.gutter,
                     ),
                     children: [
-                      if (canDrive) ...[
-                        _DriverModeStrip(onOpen: () => _go('/driver')),
-                        const SizedBox(height: AppSpacing.md),
-                      ],
                       if (hasRide) ...[
                         _ActiveRidePanel(
                           provider: provider,
@@ -364,11 +363,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
 
                       if (!hasRide) ...[
-                        const SheetHeader(
-                          eyebrow: 'Request a ride',
-                          title: 'Where to?',
-                          subtitle: 'Upfront tiers · Pooled or private · Live GPS',
-                        ),
+                        Text('Where to?', style: AppType.panelTitle),
                         const SizedBox(height: AppSpacing.md),
 
                         // ── Unified pickup → destination spine card ────────
@@ -668,8 +663,7 @@ class _MapTopBar extends StatelessWidget {
             ),
             decoration: BoxDecoration(
               color: AppColors.surface,
-              borderRadius: AppRadius.all(AppRadius.md),
-              border: Border.all(color: AppColors.border),
+              borderRadius: AppRadius.all(28),
               boxShadow: AppShadows.sm,
             ),
             child: Row(
@@ -679,7 +673,7 @@ class _MapTopBar extends StatelessWidget {
                   height: 30,
                   decoration: BoxDecoration(
                     color: AppColors.action,
-                    borderRadius: AppRadius.all(AppRadius.sm),
+                      shape: BoxShape.circle,
                   ),
                   child: const Icon(
                     AppIcons.route,
@@ -711,6 +705,7 @@ class _MapTopBar extends StatelessWidget {
           const SizedBox(width: AppSpacing.xs),
           IconSquareButton(
             icon: AppIcons.vehicle,
+            round: true,
             tooltip: 'Driver console',
             color: AppColors.action,
             onTap: onDriverConsole,
@@ -719,6 +714,7 @@ class _MapTopBar extends StatelessWidget {
         const SizedBox(width: AppSpacing.xs),
         IconSquareButton(
           icon: AppIcons.inbox,
+          round: true,
           tooltip: 'Inbox',
           badgeCount: notifCount,
           onTap: onInbox,
@@ -727,11 +723,11 @@ class _MapTopBar extends StatelessWidget {
         PressableScale(
           onTap: onProfile,
           child: Container(
-            width: 44,
-            height: 44,
+            width: 48,
+            height: 48,
             decoration: BoxDecoration(
               color: AppColors.paper,
-              borderRadius: AppRadius.all(AppRadius.md),
+              shape: BoxShape.circle,
               boxShadow: AppShadows.sm,
             ),
             alignment: Alignment.center,
@@ -742,60 +738,6 @@ class _MapTopBar extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _DriverModeStrip extends StatelessWidget {
-  const _DriverModeStrip({required this.onOpen});
-
-  final VoidCallback onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
-      decoration: AppDecor.infoRow(),
-      child: Row(
-        children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: AppColors.action,
-              borderRadius: AppRadius.all(AppRadius.md),
-            ),
-            child: const Icon(
-              AppIcons.vehicle,
-              size: 18,
-              color: AppColors.onAction,
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Driver mode available', style: AppType.smallStrong),
-                Text(
-                  'Accept rides & manage carpool runs',
-                  style: AppType.caption.copyWith(color: AppColors.textSecondary),
-                ),
-              ],
-            ),
-          ),
-          AppButton(
-            label: 'Open console',
-            variant: AppButtonVariant.secondary,
-            expand: false,
-            height: 40,
-            onPressed: onOpen,
-          ),
-        ],
-      ),
     );
   }
 }

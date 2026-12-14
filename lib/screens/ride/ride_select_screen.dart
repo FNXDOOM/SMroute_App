@@ -206,6 +206,7 @@ class _RideSelectScreenState extends State<RideSelectScreen> {
           onPick: _adopt,
           initialCenter: _point ?? pickup ?? GeocodingService.defaultPickup,
           initialZoom: _point == null ? 12.5 : 15.5,
+          bottomControlsInset: MediaQuery.sizeOf(context).height * .38,
           attribution: false,
           cameraPadding: const EdgeInsets.fromLTRB(48, 150, 48, 260),
         ),
@@ -213,6 +214,7 @@ class _RideSelectScreenState extends State<RideSelectScreen> {
           children: [
             IconSquareButton(
               icon: AppIcons.back,
+              round: true,
               tooltip: 'Back',
               onTap: () => Navigator.maybePop(context),
             ),

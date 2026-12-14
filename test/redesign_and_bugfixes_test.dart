@@ -412,11 +412,8 @@ void main() {
       await tester.pump();
 
       expect(find.text('Driver console'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Done'),
-        250,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await tester.tap(find.bySemanticsLabel('Expand or collapse trip details'));
+      await tester.pumpAndSettle();
       expect(find.text('All'), findsOneWidget);
       expect(find.text('Active'), findsOneWidget);
       expect(find.text('Pending'), findsOneWidget);
@@ -444,13 +441,10 @@ void main() {
         ],
       }));
       await tester.pump();
-      await tester.scrollUntilVisible(
-        find.text('New carpool run ready'),
-        180,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await tester.pumpAndSettle();
+      expect(find.text('New carpool run ready'), findsOneWidget);
       expect(find.byTooltip('Fit map to trip'), findsOneWidget);
-      expect(find.text('Numbered stops'), findsOneWidget);
+      expect(find.text('Route updating'), findsOneWidget);
       expect(find.byType(PolylineLayer), findsNothing);
       expect(tester.takeException(), isNull);
     });
@@ -486,7 +480,7 @@ void main() {
         auth.dispose();
       });
 
-      await tester.binding.setSurfaceSize(const Size(360, 900));
+      await tester.binding.setSurfaceSize(const Size(360, 780));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
         MultiProvider(
@@ -531,11 +525,17 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(routeRequests, 1);
-      await tester.ensureVisible(find.text('Explore map'));
+      expect(find.text('Trip · 10 min · 4.0 km'), findsOneWidget);
+      expect(find.byType(DraggableScrollableSheet), findsOneWidget);
+      await tester.tap(find.byTooltip('Follow vehicle'));
       await tester.pump();
-      await tester.tap(find.text('Explore map'));
-      await tester.pump();
-      expect(find.text('Done exploring'), findsOneWidget);
+      expect(find.byTooltip('Stop following vehicle'), findsOneWidget);
+      expect(tester.getBottomLeft(find.byTooltip('Stop following vehicle')).dy,
+          lessThan(tester.getTopLeft(find.byType(ListView).first).dy));
+      await tester.drag(find.byType(FlutterMap), const Offset(60, -24));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Follow vehicle'), findsOneWidget);
+      expect(find.text('Start trip'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });

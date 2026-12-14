@@ -162,6 +162,7 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
   http.Client? _ownedTileClient;
   final _resetStreetTiles = StreamController<void>.broadcast();
   bool _streetTilesFailed = false;
+  bool _followingDriver = false;
 
   // ── Vehicle motion ────────────────────────────────────────────────────────
   //
@@ -212,8 +213,7 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
     _applyAnimation(widget.vehicleAnimation);
     _syncTicker();
 
-    final override =
-        widget.tileSource ?? (widget.driverView ? MapTiles.fallback : null);
+    final override = widget.tileSource;
     if (override != null) {
       _applySource(override);
     } else {
@@ -286,9 +286,7 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
     final trace = _routeTrace ??= RouteTrace.build(route);
     final along = trace.project(fix);
     final onRoute = trace.pointAtDistance(along).position;
-    return distanceMeters(onRoute, fix) <= _snapToleranceMeters
-        ? onRoute
-        : fix;
+    return distanceMeters(onRoute, fix) <= _snapToleranceMeters ? onRoute : fix;
   }
 
   /// Starts, retargets or stops the ride's path walk.
@@ -375,6 +373,7 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
     _motionFrame.value++; // repaints the vehicle layer only
     if (!moving) _ticker.stop();
 
+    if (_followingDriver && _ready) _centerDriver();
     final walking = _walkVehicleId;
     if (widget.followVehicle && _ready && walking != null) {
       final position = _motions[walking]?.rendered;
@@ -383,6 +382,7 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
         _controller.move(
           LatLng(position.lat, position.lng),
           math.max(widget.followZoom, _controller.camera.zoom),
+          offset: _trackingOffset,
         );
       }
     }
@@ -467,9 +467,12 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
     final points = {
       ..._tripPoints,
       if (widget.driverView)
-        for (final vehicle in _locatedVehicles) LatLng(vehicle.lat, vehicle.lng),
+        for (final vehicle in _locatedVehicles)
+          LatLng(vehicle.lat, vehicle.lng),
     };
-    if (points.isEmpty || (!widget.driverView && points.length < 2)) return null;
+    if (points.isEmpty || (!widget.driverView && points.length < 2)) {
+      return null;
+    }
     return CameraFit.bounds(
       bounds: LatLngBounds.fromPoints(points.toList()),
       padding: widget.cameraPadding,
@@ -477,8 +480,26 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
     );
   }
 
+  Offset get _trackingOffset =>
+      Offset(0, (widget.cameraPadding.top - widget.cameraPadding.bottom) / 2);
+
+  void _centerDriver() {
+    final car = _locatedVehicles.firstOrNull;
+    if (car == null || !_ready) return;
+    final position = _motions[car.id]?.rendered;
+    _controller.move(
+      LatLng(position?.lat ?? car.lat, position?.lng ?? car.lng),
+      math.max(widget.followZoom, _controller.camera.zoom),
+      offset: _trackingOffset,
+    );
+  }
+
   void _fitToContent() {
     if (!mounted || !_ready) return;
+    if (_followingDriver) {
+      _centerDriver();
+      return;
+    }
     final fit = _cameraFit();
     if (fit != null) {
       _controller.fitCamera(fit);
@@ -497,6 +518,9 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
     // starts a continuous walk from where the car is currently drawn.
     if (!identical(oldWidget.route, widget.route)) _routeTrace = null;
     _syncVehicles(widget.vehicles);
+    if (_locatedVehicles.isEmpty || !widget.driverView) {
+      _followingDriver = false;
+    }
     _applyAnimation(widget.vehicleAnimation);
     _syncTicker();
 
@@ -515,7 +539,11 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
         _lastFitSignature = _fitSignature;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || widget.followPoint == null) return;
-          _controller.move(LatLng(follow.lat, follow.lng), widget.followZoom);
+          _controller.move(
+            LatLng(follow.lat, follow.lng),
+            widget.followZoom,
+            offset: _trackingOffset,
+          );
         });
       }
       return;
@@ -556,6 +584,11 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
         onMapReady: () {
           _ready = true;
           _lastFitSignature = _fitSignature;
+        },
+        onPositionChanged: (_, gesture) {
+          if (gesture && _followingDriver) {
+            setState(() => _followingDriver = false);
+          }
         },
         onTap: widget.onPick == null
             ? null
@@ -623,10 +656,8 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
               for (var index = 0; index < routeLines.length; index++)
                 Polyline(
                   points: routeLines[index],
-                  strokeWidth: widget.driverView ? 5 : 4.5,
-                  color: segmented
-                      ? _segmentColor(index)
-                      : AppColors.route,
+                  strokeWidth: 5,
+                  color: segmented ? _segmentColor(index) : AppColors.route,
                 ),
             ],
           ),
@@ -679,7 +710,10 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
           builder: (context, _) => MarkerLayer(markers: _vehicleMarkers()),
         ),
 
-        if (widget.attribution && source != null && !usesOsmTiles)
+        if (widget.attribution &&
+            source != null &&
+            !usesOsmTiles &&
+            widget.bottomControlsInset == 0)
           RichAttributionWidget(
             attributions: [
               for (final credit in source.attributions)
@@ -693,11 +727,12 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
     final surface = Stack(
       children: [
         Positioned.fill(child: map),
-        if (usesOsmTiles &&
-            (widget.attribution || widget.bottomControlsInset > 0))
+        if (source != null &&
+            (widget.bottomControlsInset > 0 ||
+                (usesOsmTiles && widget.attribution)))
           Positioned(
             left: 0,
-            right: 0,
+            right: 68,
             bottom: widget.bottomControlsInset,
             child: Align(
               alignment: Alignment.bottomLeft,
@@ -709,8 +744,8 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
                     vertical: 2,
                   ),
                   child: Text(
-                    source!.attributions.single,
-                    style: AppType.caption.copyWith(fontSize: 11),
+                    source.attributions.join(' · '),
+                    style: AppType.caption.copyWith(fontSize: 10, height: 1.15),
                   ),
                 ),
               ),
@@ -718,15 +753,19 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
           ),
         if (widget.driverView)
           Positioned(
-            top: AppSpacing.xs,
-            right: AppSpacing.xs,
+            bottom: widget.bottomControlsInset + AppSpacing.sm,
+            right: AppSpacing.sm,
             child: IconButton.filled(
-              tooltip: widget.pickup == null &&
+              tooltip:
+                  widget.pickup == null &&
                       widget.routeStops.isEmpty &&
                       widget.route.isEmpty
                   ? 'Center map'
                   : 'Fit map to trip',
-              onPressed: _fitToContent,
+              onPressed: () {
+                setState(() => _followingDriver = false);
+                _fitToContent();
+              },
               style: IconButton.styleFrom(
                 backgroundColor: AppColors.surface,
                 foregroundColor: AppColors.action,
@@ -736,12 +775,38 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
                   borderRadius: AppRadius.button,
                 ),
               ),
-              icon: const Icon(AppIcons.locate, size: 20),
+              icon: const Icon(Icons.fit_screen_rounded, size: 22),
+            ),
+          ),
+        if (widget.driverView &&
+            _locatedVehicles.isNotEmpty &&
+            widget.bottomControlsInset > 0)
+          Positioned(
+            right: AppSpacing.sm,
+            bottom: widget.bottomControlsInset + 68,
+            child: IconButton.filled(
+              tooltip: _followingDriver
+                  ? 'Stop following vehicle'
+                  : 'Follow vehicle',
+              style: IconButton.styleFrom(
+                minimumSize: const Size.square(48),
+                backgroundColor: _followingDriver
+                    ? AppColors.action
+                    : AppColors.surface,
+                foregroundColor: _followingDriver
+                    ? AppColors.onAction
+                    : AppColors.action,
+              ),
+              icon: const Icon(AppIcons.navigation, size: 21),
+              onPressed: () {
+                setState(() => _followingDriver = !_followingDriver);
+                if (_followingDriver) _centerDriver();
+              },
             ),
           ),
         if (widget.driverView && _streetTilesFailed)
           Positioned(
-            top: AppSpacing.xs,
+            bottom: widget.bottomControlsInset + 40,
             left: AppSpacing.xs,
             right: AppSpacing.huge,
             child: Align(
@@ -764,8 +829,8 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
         if (widget.onToggleSegments != null &&
             (widget.routeSegments?.length ?? 0) > 1)
           Positioned(
-            right: AppSpacing.sm,
-            bottom: AppSpacing.sm + 50 + widget.bottomControlsInset,
+            right: widget.driverView ? 72 : AppSpacing.sm,
+            bottom: widget.bottomControlsInset + (widget.driverView ? 36 : 66),
             child: Material(
               color: AppColors.bg,
               borderRadius: AppRadius.all(AppRadius.md),
@@ -773,9 +838,10 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
                 onTap: widget.onToggleSegments,
                 borderRadius: AppRadius.all(AppRadius.md),
                 child: Container(
-                  height: 42,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                  height: 48,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                  ),
                   decoration: BoxDecoration(
                     borderRadius: AppRadius.all(AppRadius.md),
                     border: Border.all(
@@ -788,7 +854,9 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        widget.segmentsMode ? AppIcons.timeline : AppIcons.route,
+                        widget.segmentsMode
+                            ? AppIcons.timeline
+                            : AppIcons.route,
                         size: 16,
                         color: AppColors.paper,
                       ),
@@ -814,8 +882,8 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
                 onTap: widget.locating ? null : widget.onLocate,
                 borderRadius: AppRadius.all(AppRadius.md),
                 child: Container(
-                  width: 42,
-                  height: 42,
+                  width: 48,
+                  height: 48,
                   decoration: BoxDecoration(
                     borderRadius: AppRadius.all(AppRadius.md),
                     border: Border.all(color: AppColors.border),
@@ -866,9 +934,7 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
     final showLegs =
         (widget.segmentsMode && legs.length > 1) ||
         (widget.driverView && route.length < 2);
-    final lines = showLegs
-        ? legs
-        : [route];
+    final lines = showLegs ? legs : [route];
     return [
       for (final line in lines)
         if (line.length >= 2)
@@ -925,10 +991,7 @@ class _StopMarker extends StatelessWidget {
         height: 22,
         decoration: decoration,
         alignment: Alignment.center,
-        child: Text(
-          label,
-          style: AppType.badge.copyWith(color: foreground),
-        ),
+        child: Text(label, style: AppType.badge.copyWith(color: foreground)),
       ),
     );
   }
@@ -1006,11 +1069,7 @@ class _VehicleMarker extends StatelessWidget {
           border: Border.all(color: AppColors.route, width: 2),
           boxShadow: AppShadows.sm,
         ),
-        child: const Icon(
-          AppIcons.car,
-          size: 18,
-          color: AppColors.route,
-        ),
+        child: const Icon(AppIcons.car, size: 18, color: AppColors.route),
       ),
     );
   }
@@ -1065,6 +1124,12 @@ class _VehicleMotion {
   /// Called again mid-flight this re-targets from the current position, so the
   /// marker never jumps back to where the previous update started.
   void retargetTo(GeoPoint target) {
+    // Dragging the sheet rebuilds the overlay, not the GPS sample.
+    if (_tweening &&
+        _tweenTo?.lat == target.lat &&
+        _tweenTo?.lng == target.lng) {
+      return;
+    }
     // Heading turns immediately, position eases — same split as the site.
     if (distanceMeters(rendered, target) > _minHeadingMeters) {
       bearingDegrees = bearingBetween(rendered, target);
@@ -1120,7 +1185,5 @@ class _VehicleMotion {
   }
 }
 
-GeoPoint _lerpGeo(GeoPoint a, GeoPoint b, double ratio) => GeoPoint(
-      a.lat + (b.lat - a.lat) * ratio,
-      a.lng + (b.lng - a.lng) * ratio,
-    );
+GeoPoint _lerpGeo(GeoPoint a, GeoPoint b, double ratio) =>
+    GeoPoint(a.lat + (b.lat - a.lat) * ratio, a.lng + (b.lng - a.lng) * ratio);
