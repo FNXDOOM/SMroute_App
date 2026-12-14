@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
+import '../../providers/driver_provider.dart';
 import '../../providers/notification_provider.dart';
 import '../../providers/payment_provider.dart';
 import '../../providers/ride_provider.dart';
@@ -99,6 +100,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     if (confirmed != true || !mounted) return;
 
+    context.read<DriverProvider?>()?.clearForLogout();
     context.read<RideProvider>().clearForLogout();
     context.read<NotificationProvider>().clear();
     context.read<PaymentProvider>().clear();

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -63,8 +64,7 @@ class RideProvider extends ChangeNotifier {
 
   // ── Pickup (site: pickup field + GPS + "Choose on map") ──────────────────
   // The website never books from a fabricated pickup: the user either picks a
-  // suggestion, uses GPS, or taps the map. Until then we fall back to the
-  // backend's Bengaluru service point, and the UI says so.
+  // suggestion, uses GPS, or taps the map. Map centering is not consent.
   GeoPoint? _pickupPoint;
   String _pickupLabel = 'Current location';
   bool _pickupConfirmed = false;
@@ -86,6 +86,9 @@ class RideProvider extends ChangeNotifier {
   String? _activeRideRouteKey;
   BookingStage _stage = BookingStage.matching;
   bool _isBooking = false;
+  int _session = 0;
+  String? _bookingSignature;
+  String? _bookingId;
   bool _isLoadingRides = false;
   String? _error;
   final List<RideRequestRecord> _myRides = [];
@@ -98,6 +101,8 @@ class RideProvider extends ChangeNotifier {
   int _vehiclePollAttempts = 0;
   bool _vehicleAssignmentTimedOut = false;
   bool _isFetchingVehicle = false;
+  int _trackingRevision = 0;
+  int _statusRevision = 0;
   WebSocketChannel? _trackingChannel;
   StreamSubscription? _trackingSubscription;
   int _trackingReconnectAttempts = 0;
@@ -502,6 +507,7 @@ class RideProvider extends ChangeNotifier {
   /// status tick: the ride has to be pooled first, which the backend only does
   /// after clustering, so a miss is retried for a bounded number of ticks.
   Future<void> _ensureSharedRoute({bool refresh = false}) async {
+    final revision = _trackingRevision;
     final rideId = _currentRideId;
     final ride = activeRideRecord;
     if (rideId == null || ride == null) return;
@@ -520,7 +526,7 @@ class RideProvider extends ChangeNotifier {
     _sharedRouteAttempts++;
     try {
       final json = await _api.getJson('/rides/$rideId/route');
-      if (_disposed || _currentRideId != rideId) return;
+      if (_disposed || revision != _trackingRevision || _currentRideId != rideId) return;
       final route = json is Map<String, dynamic>
           ? SharedRoute.fromJson(json)
           : null;
@@ -533,6 +539,9 @@ class RideProvider extends ChangeNotifier {
         _pickupWalkRoute = const [];
       } else {
         final routeChanged = _sharedRoute?.routeId != route.routeId;
+        if (route.vehicleId > 0 && _assignedVehicle?.id != route.vehicleId) {
+          _assignedVehicle = null;
+        }
         _sharedRoute = route;
         _sharedRouteAttempts = 0;
         if (routeChanged || !route.isMultiStop || route.needsReoptimization) {
@@ -542,6 +551,7 @@ class RideProvider extends ChangeNotifier {
       unawaited(_ensurePickupWalkRoute());
       notifyListeners();
     } on ApiException catch (e) {
+      if (revision != _trackingRevision) return;
       // 404 also covers a backend that predates this endpoint; 403/404 mean
       // there is nothing more to ask for on this ride.
       if (e.statusCode == 404 || e.statusCode == 403) {
@@ -551,7 +561,7 @@ class RideProvider extends ChangeNotifier {
     } catch (_) {
       // Transient failure: the next status tick retries.
     } finally {
-      _isFetchingSharedRoute = false;
+      if (revision == _trackingRevision) _isFetchingSharedRoute = false;
     }
   }
 
@@ -594,8 +604,9 @@ class RideProvider extends ChangeNotifier {
     final estimate = await RoutingService.route(
       from: GeoPoint(ride.pickupLat, ride.pickupLng),
       to: stop.point,
+      client: _api,
     );
-    if (_disposed) return;
+    if (_disposed || _currentRideId != ride.id || _sharedRoute?.myPickupStop != stop) return;
     if (estimate != null && estimate.geometry.length >= 2) {
       _pickupWalkRoute = estimate.geometry;
       notifyListeners();
@@ -606,21 +617,26 @@ class RideProvider extends ChangeNotifier {
   /// authoritative ride so the stage advances from the server.
   Future<bool> confirmAtPickupStop() async {
     final rideId = _currentRideId;
+    final session = _session;
+    bool current() => !_disposed && _session == session && _currentRideId == rideId;
     if (rideId == null || _isConfirmingPickup) return false;
     _isConfirmingPickup = true;
     _error = null;
     notifyListeners();
     try {
       await _carpool.confirmAtPickupStop(rideId);
+      if (!current()) return false;
       await refreshActiveRide();
-      return true;
+      return current();
     } catch (error) {
+      if (!current()) return false;
       _error = _messageForException(error);
-      notifyListeners();
       return false;
     } finally {
-      _isConfirmingPickup = false;
-      notifyListeners();
+      if (current()) {
+        _isConfirmingPickup = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -631,31 +647,8 @@ class RideProvider extends ChangeNotifier {
   /// from the server rather than infer the new stage. Best effort: a failure
   /// leaves the status poll to recover.
   Future<void> refreshActiveRide() async {
-    final rideId = _currentRideId;
-    if (rideId == null || isRideTerminal) return;
-    try {
-      final response = await _api.getJson('/rides/$rideId');
-      if (response is! Map<String, dynamic>) return;
-      if (_disposed || _currentRideId != rideId) return;
-      final record = RideRequestRecord.fromJson(response);
-      final index = _myRides.indexWhere((ride) => ride.id == rideId);
-      if (index == -1) {
-        _myRides.insert(0, record);
-      } else {
-        _myRides[index] = record;
-      }
-      _lastPolledBackendStatus = record.status;
-      final stageFor = _stageForStatus(record.status);
-      if (stageFor != null) _stage = stageFor;
-      // The route view carries driver acceptance and the rider's stage; drop
-      // the cached key so it is re-resolved.
-      _sharedRouteRideKey = null;
-      _sharedRouteAttempts = 0;
-      unawaited(_ensureSharedRoute());
-      notifyListeners();
-    } catch (_) {
-      // Best effort — the status poll is the recovery path.
-    }
+    _sharedRouteAttempts = 0;
+    await _pollStatusOnce(force: true);
   }
 
   /// The vehicle the map should draw, or null when none should be shown: none
@@ -777,12 +770,13 @@ class RideProvider extends ChangeNotifier {
   /// Best-effort: a failed lookup just means no ETA row, never an error
   /// state — the backend stays the authority on whether a ride is bookable.
   Future<void> refreshRoute() async {
+    final session = _session;
     final destination = _destinationPoint;
-    if (destination == null) {
+    final pickup = _pickupPoint;
+    if (destination == null || pickup == null || !_pickupConfirmed) {
       _resetRoute();
       return;
     }
-    final pickup = _pickupPoint ?? GeocodingService.defaultPickup;
     final key =
         '${pickup.lat},${pickup.lng}:${destination.lat},${destination.lng}:$_trafficEnabled';
     if (key == _routeKey && _routeEstimate != null) return;
@@ -793,9 +787,10 @@ class RideProvider extends ChangeNotifier {
       from: pickup,
       to: destination,
       traffic: _trafficEnabled,
+      client: _api,
     );
     // Ignore a stale response (the user changed something while we waited).
-    if (key != _routeKey) return;
+    if (_disposed || session != _session || key != _routeKey) return;
     _routeEstimate = estimate;
     _isLoadingRoute = false;
     notifyListeners();
@@ -814,6 +809,7 @@ class RideProvider extends ChangeNotifier {
   /// straight line. Uses the ride record's own coordinates, so it is independent
   /// of whatever pickup/destination the booking form currently holds.
   Future<void> ensureActiveRideRoute() async {
+    final session = _session;
     final ride = activeRideRecord;
     if (ride == null || _routeEstimate != null) return;
 
@@ -825,8 +821,15 @@ class RideProvider extends ChangeNotifier {
       from: GeoPoint(ride.pickupLat, ride.pickupLng),
       to: GeoPoint(ride.destLat, ride.destLng),
       traffic: _trafficEnabled,
+      client: _api,
     );
-    if (estimate == null || _routeEstimate != null) return;
+    if (_disposed ||
+        session != _session ||
+        _currentRideId != ride.id ||
+        estimate == null ||
+        _routeEstimate != null) {
+      return;
+    }
     _routeEstimate = estimate;
     notifyListeners();
   }
@@ -874,7 +877,7 @@ class RideProvider extends ChangeNotifier {
     final stage = _stageForStatus(newStatus);
     if (stage == null) return;
     _stage = stage;
-    if (isRideTerminal) _stopVehicleTracking(keepAttempts: true);
+    if (isRideTerminal) _clearAssignment();
     _lastPolledBackendStatus = newStatus;
     _applyStatusToRideRecord(newStatus);
     // Keep the poll running while a ride is active: the WS is a hint, the
@@ -924,6 +927,8 @@ class RideProvider extends ChangeNotifier {
   }
 
   Future<bool> confirmBooking() async {
+    if (_disposed || _isBooking || hasActiveRide) return false;
+    final session = _session;
     if (_destination == null || _destination!.trim().isEmpty) {
       _error = 'Please choose a destination first.';
       notifyListeners();
@@ -935,10 +940,19 @@ class RideProvider extends ChangeNotifier {
       return false;
     }
 
-    final pickup = _pickupPoint ?? GeocodingService.defaultPickup;
-    final pickupLabel = _pickupConfirmed ? _pickupLabel : 'Current location';
+    final pickup = _pickupPoint;
+    if (pickup == null || !_pickupConfirmed || !pickup.isInIndiaServiceArea) {
+      _error = 'Choose a pickup point or use GPS first.';
+      notifyListeners();
+      return false;
+    }
+    final pickupLabel = _pickupLabel;
+    final destination = _destination!;
+    final option = _selectedOption!;
+    final shared = _isShared;
 
     _isBooking = true;
+    _currentRideId = null;
     _clearPaymentState();
     _isResolvingDestination = true;
     _error = null;
@@ -958,7 +972,8 @@ class RideProvider extends ChangeNotifier {
       // with 422 outside-India errors.
       var destinationPoint = _destinationPoint;
       if (destinationPoint == null) {
-        final resolved = await GeocodingService.resolve(_destination!);
+        final resolved = await GeocodingService.resolve(destination);
+        if (_disposed || session != _session || destination != _destination) return false;
         if (resolved == null) {
           _error = 'Could not find "${_destination!}". Try a nearby landmark.';
           return false;
@@ -978,24 +993,39 @@ class RideProvider extends ChangeNotifier {
         from: pickup,
         to: destinationPoint,
         traffic: _trafficEnabled,
+        client: _api,
       );
+      if (_disposed || session != _session || hasActiveRide) return false;
+      if (_pickupPoint != pickup || _destinationPoint != destinationPoint ||
+          _selectedOption != option || shared != _isShared) {
+        _error = 'Trip details changed. Please check them and request again.';
+        return false;
+      }
       if (route != null) _routeEstimate = route;
 
+      final payload = {
+        'pickup_lat': pickup.lat,
+        'pickup_lng': pickup.lng,
+        'dest_lat': destinationPoint.lat,
+        'dest_lng': destinationPoint.lng,
+        'ride_option_id': option.id,
+        'ride_option_name': option.name,
+        'ride_option_price': option.priceRange,
+        'is_shared': shared,
+        'pickup_label': pickupLabel,
+        'destination_label': destination,
+      };
+      final signature = jsonEncode(payload);
+      if (_bookingId == null || _bookingSignature != signature) {
+        final random = Random.secure();
+        _bookingId = base64Url.encode(List.generate(18, (_) => random.nextInt(256)));
+        _bookingSignature = signature;
+      }
       final response = await _api.postJson(
         '/rides/request',
-        body: {
-          'pickup_lat': pickup.lat,
-          'pickup_lng': pickup.lng,
-          'dest_lat': destinationPoint.lat,
-          'dest_lng': destinationPoint.lng,
-          'ride_option_id': _selectedOption!.id,
-          'ride_option_name': _selectedOption!.name,
-          'ride_option_price': _selectedOption!.priceRange,
-          'is_shared': _isShared,
-          'pickup_label': pickupLabel,
-          'destination_label': _destination,
-        },
+        body: {...payload, 'booking_id': _bookingId},
       );
+      if (_disposed || session != _session) return false;
       final created = response as Map<String, dynamic>?;
       _currentRideId = _parseRideId(created?['id']);
       if (_currentRideId == null) {
@@ -1003,6 +1033,7 @@ class RideProvider extends ChangeNotifier {
         notifyListeners();
         return false;
       }
+      _bookingId = _bookingSignature = null;
       if (created != null) {
         try {
           final immediate = RideRequestRecord.fromJson(created);
@@ -1015,15 +1046,18 @@ class RideProvider extends ChangeNotifier {
       _startVehiclePolling();
       _startStatusPolling();
       await loadMyRides(silent: true);
-      return true;
+      return !_disposed && session == _session;
     } catch (error) {
+      if (_disposed || session != _session) return false;
       _error = _messageForException(error);
       notifyListeners();
       return false;
     } finally {
-      _isBooking = false;
-      _isResolvingDestination = false;
-      notifyListeners();
+      if (!_disposed && session == _session) {
+        _isBooking = false;
+        _isResolvingDestination = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -1031,16 +1065,20 @@ class RideProvider extends ChangeNotifier {
   /// Only the backend decides whether a ride is still cancellable.
   Future<bool> cancelActiveRide() async {
     final rideId = _currentRideId;
+    final session = _session;
     if (rideId == null) return false;
     try {
       await _api.deleteJson('/rides/$rideId');
+      if (_disposed || session != _session || _currentRideId != rideId) return false;
       _stage = BookingStage.cancelled;
-      _stopVehicleTracking(keepAttempts: true);
+      _applyStatusToRideRecord('cancelled');
+      _clearAssignment();
       _stopStatusPolling();
       notifyListeners();
       await loadMyRides(silent: true);
-      return true;
+      return !_disposed && session == _session;
     } catch (error) {
+      if (_disposed || session != _session || _currentRideId != rideId) return false;
       _error = _messageForException(error);
       notifyListeners();
       return false;
@@ -1048,6 +1086,7 @@ class RideProvider extends ChangeNotifier {
   }
 
   Future<void> loadMyRides({bool silent = false}) async {
+    final session = _session;
     if (!silent) {
       _isLoadingRides = true;
       _error = null;
@@ -1056,6 +1095,7 @@ class RideProvider extends ChangeNotifier {
 
     try {
       final response = await _api.getJson('/rides/my-rides');
+      if (_disposed || session != _session) return;
       final raw = response as List<dynamic>? ?? const [];
       final items = <RideRequestRecord>[];
       for (final entry in raw) {
@@ -1079,12 +1119,12 @@ class RideProvider extends ChangeNotifier {
       // must rebuild, just without the loading spinner.
       notifyListeners();
     } catch (error) {
-      if (!silent) {
+      if (!silent && !_disposed && session == _session) {
         _error = _messageForException(error);
         notifyListeners();
       }
     } finally {
-      if (!silent) {
+      if (!silent && !_disposed && session == _session) {
         _isLoadingRides = false;
         notifyListeners();
       }
@@ -1110,6 +1150,7 @@ class RideProvider extends ChangeNotifier {
     if (candidate == null) return;
 
     _currentRideId = candidate.id;
+    _bookingId = _bookingSignature = null;
     _stage = _stageForStatus(candidate.status) ?? BookingStage.matching;
     _lastPolledBackendStatus = candidate.status;
     _vehiclePollAttempts = 0;
@@ -1123,6 +1164,10 @@ class RideProvider extends ChangeNotifier {
   }
 
   void reset() {
+    _session++;
+    _isLoadingRides = _isBooking = false;
+    _bookingId = _bookingSignature = null;
+    _activeRideRouteKey = null;
     RazorpayService.reset();
     _clearPaymentState();
     _destination = null;
@@ -1172,8 +1217,8 @@ class RideProvider extends ChangeNotifier {
   /// Clears ride-booking state without touching destination history —
   /// used on logout to avoid leaking one account's trip into the next.
   void clearForLogout() {
-    reset();
     _myRides.clear();
+    reset();
     RazorpayService.reset();
     MapTiles.reset();
     _paymentPhase = PaymentPhase.idle;
@@ -1196,13 +1241,14 @@ class RideProvider extends ChangeNotifier {
     );
   }
 
-  Future<void> _pollStatusOnce() async {
-    if (_isPollingStatus || _currentRideId == null) return;
+  Future<void> _pollStatusOnce({bool force = false}) async {
+    if (_disposed || (_isPollingStatus && !force) || _currentRideId == null) return;
     if (isRideTerminal) {
       _stopStatusPolling();
       return;
     }
     _isPollingStatus = true;
+    final revision = ++_statusRevision;
     final rideId = _currentRideId;
     // The in-transit animation follows the road route; make sure we have it
     // (no-op once loaded). Runs on the existing 5 s status tick.
@@ -1211,11 +1257,14 @@ class RideProvider extends ChangeNotifier {
       final response = await _api.getJson('/rides/$rideId');
       // A dismiss/rebook may have landed while the request was in flight —
       // never write the old ride's status onto the current one.
-      if (_disposed || _currentRideId != rideId) return;
+      if (_disposed || revision != _statusRevision || _currentRideId != rideId || isRideTerminal) return;
       if (response is Map<String, dynamic>) {
         final backendStatus = (response['status'] ?? '').toString();
-        if (activeRideRecord?.isShared == false &&
-            _isOlderStatus(backendStatus, activeRideRecord?.status)) {
+        final matching = backendStatus == 'pending' || backendStatus == 'clustered';
+        final previous = activeRideRecord;
+        if (previous?.isShared == false &&
+            _isOlderStatus(backendStatus, previous?.status) &&
+            !matching && previous?.assignedVehicleId == response['assigned_vehicle_id']) {
           return;
         }
         final statusChanged = backendStatus != _lastPolledBackendStatus;
@@ -1223,51 +1272,56 @@ class RideProvider extends ChangeNotifier {
         // Fine stages and pickup associations may change without changing the
         // coarse status. Keep the complete authoritative record when supplied.
         final recordIndex = _myRides.indexWhere((ride) => ride.id == rideId);
-        if (recordIndex != -1 && response.containsKey('pickup_lat')) {
-          _myRides[recordIndex] = RideRequestRecord.fromJson(response);
-        }
-        final stageFor = _stageForStatus(backendStatus);
-        if (stageFor != null && stageFor != _stage) {
-          // Advance the stage machine from authoritative server state.
-          _stage = stageFor;
-          if (isRideTerminal) _stopVehicleTracking(keepAttempts: true);
-        }
-        if (statusChanged) {
-          // The UI reads the ride record, not this private stage — write
-          // the authoritative status through (site: setActiveRide(r)).
-          // The WS path notifies at the end of handleRideStatusUpdate; the
-          // poll has no other notify, so it must notify here or the work
-          // is invisible to the UI until something else rebuilds.
+        if (response.containsKey('pickup_lat')) {
+          final record = RideRequestRecord.fromJson(response);
+          if (record.id != rideId) return;
+          if (recordIndex == -1) {
+            _myRides.insert(0, record);
+          } else {
+            _myRides[recordIndex] = record;
+          }
+        } else {
           _applyStatusToRideRecord(backendStatus);
+        }
+        _stage = matching ? BookingStage.matching : _stageForStatus(backendStatus) ?? _stage;
+        if (isRideTerminal || matching) {
+          // Only a fresh server read can move an assigned ride back to matching.
+          _clearAssignment();
+          if (isRideTerminal) _stopStatusPolling();
           notifyListeners();
+          return;
         }
-        // A co-passenger cancellation changes this plan without changing our
-        // ride ID/status. Never cache live routing metadata indefinitely.
-        await _ensureSharedRoute(refresh: true);
-        if (_disposed || _currentRideId != rideId) return;
+        final directId = activeRideRecord?.assignedVehicleId;
+        if ((directId != null && directId != _assignedVehicle?.id) ||
+            previous?.assignedVehicleId != directId ||
+            previous?.virtualStopId != activeRideRecord?.virtualStopId) {
+          _clearAssignment();
+        } else if (force && (_isFetchingVehicle || _isFetchingSharedRoute)) {
+          // Invalidate pre-notification reads, even for an unchanged stop.
+          _stopVehicleTracking();
+          _isFetchingSharedRoute = false;
+        }
+        if (statusChanged) _vehicleAssignmentTimedOut = false;
         notifyListeners();
-        // A vehicle may appear while we poll (backend jobs assign routes
-        // asynchronously). If the dedicated vehicle poller had given up,
-        // give it ONE fresh burst of attempts per status transition —
-        // restarting every tick would make the UI flicker between
-        // "Assigning…" and "Not available" forever.
-        if (statusChanged &&
-            !isRideTerminal &&
-            _assignedVehicle == null &&
-            _vehiclePollTimer == null) {
-          _startVehiclePolling();
-        }
+        // Even an unchanged status can have a replacement vehicle. This also
+        // recovers location when a connected socket stops delivering GPS.
+        await Future.wait([
+          _fetchAssignedVehicle(),
+          _ensureSharedRoute(refresh: true),
+        ]);
       }
     } on ApiException catch (e) {
+      if (revision != _statusRevision) return;
       if (e.statusCode == 404 || e.statusCode == 403) {
-        // Ride gone or not ours — stop polling; UI stays on current stage.
+        _clearAssignment();
         _stopStatusPolling();
+        notifyListeners();
       }
       // Transient network/5xx: keep polling silently.
     } catch (_) {
       // Ignore one-off failures; the next tick retries.
     } finally {
-      _isPollingStatus = false;
+      if (revision == _statusRevision) _isPollingStatus = false;
     }
   }
 
@@ -1312,6 +1366,7 @@ class RideProvider extends ChangeNotifier {
   }
 
   void _stopStatusPolling() {
+    _statusRevision++;
     _statusPollTimer?.cancel();
     _statusPollTimer = null;
     _isPollingStatus = false;
@@ -1342,6 +1397,8 @@ class RideProvider extends ChangeNotifier {
   }
 
   Future<void> _fetchAssignedVehicle() async {
+    final revision = _trackingRevision;
+    final previous = _assignedVehicle;
     final rideId = _currentRideId;
     if (rideId == null || _isFetchingVehicle) return;
     // The vehicle and route may be published after the assigned status.
@@ -1353,7 +1410,7 @@ class RideProvider extends ChangeNotifier {
     _isFetchingVehicle = true;
     try {
       final response = await _api.getJson('/rides/$rideId/vehicle');
-      if (_disposed || _currentRideId != rideId || isRideTerminal) return;
+      if (_disposed || revision != _trackingRevision || _currentRideId != rideId || isRideTerminal) return;
       if (response is Map<String, dynamic>) {
         final vehicle = AssignedVehicle.fromJson(response);
         if (vehicle.id == -1) {
@@ -1361,23 +1418,33 @@ class RideProvider extends ChangeNotifier {
           _notePollAttempt();
           return;
         }
-        _assignedVehicle = vehicle;
+        // A socket fix received during this REST read is newer.
+        if (vehicle.id != _assignedVehicle?.id || identical(previous, _assignedVehicle)) {
+          _assignedVehicle = vehicle;
+        }
+        _vehicleAssignmentTimedOut = false;
+        _vehiclePollAttempts = 0;
         _vehiclePollTimer?.cancel();
         _vehiclePollTimer = null;
-        _connectVehicleTracking();
+        if (_vehicleFallbackTimer == null && _trackingReconnectTimer == null) {
+          _connectVehicleTracking();
+        }
         notifyListeners();
         return;
       }
-      // response == null means no route optimized yet — keep polling until
-      // the attempt cap below.
+      if (response == null && _assignedVehicle != null) {
+        _assignedVehicle = null;
+        notifyListeners();
+      }
       _notePollAttempt();
     } catch (_) {
+      if (_disposed || revision != _trackingRevision || _assignedVehicle != null) return;
       // Transient errors (e.g. backend briefly unavailable) — count toward
       // the same cap but don't surface as a user-facing error for a
       // background refresh.
       _notePollAttempt();
     } finally {
-      _isFetchingVehicle = false;
+      if (revision == _trackingRevision) _isFetchingVehicle = false;
     }
   }
 
@@ -1395,6 +1462,7 @@ class RideProvider extends ChangeNotifier {
   /// just the one assigned to this ride, updating its live lat/lng.
   void _connectVehicleTracking() {
     if (_trackingChannel != null || _disposed) return;
+    final revision = _trackingRevision;
     final vehicle = _assignedVehicle;
     if (vehicle == null) return;
 
@@ -1402,7 +1470,7 @@ class RideProvider extends ChangeNotifier {
       final token = await _api.liveToken();
       if (token == null || token.isEmpty) return;
       // Dispose/stop may have landed during the token mint.
-      if (_disposed || _trackingChannel != null) return;
+      if (_disposed || _trackingChannel != null || revision != _trackingRevision || isRideTerminal) return;
       final wsUrl = _api.baseUrl
           .replaceFirst('https://', 'wss://')
           .replaceFirst('http://', 'ws://');
@@ -1412,6 +1480,7 @@ class RideProvider extends ChangeNotifier {
       _trackingChannel = WebSocketChannel.connect(uri);
       _trackingSubscription = _trackingChannel!.stream.listen(
         (message) {
+          if (revision != _trackingRevision) return;
           _trackingReconnectAttempts = 0;
           try {
             final data = jsonDecode(message as String) as Map<String, dynamic>;
@@ -1445,8 +1514,11 @@ class RideProvider extends ChangeNotifier {
             // Ignore malformed socket payloads.
           }
         },
-        onError: (_) => _scheduleTrackingReconnect(),
+        onError: (_) {
+          if (revision == _trackingRevision) _scheduleTrackingReconnect();
+        },
         onDone: () {
+          if (revision != _trackingRevision) return;
           // 4403 = the server revoked tracking access for this account
           // (role or driver status changed). Reconnecting with the same
           // identity cannot succeed — stop the socket loop and let the
@@ -1483,11 +1555,8 @@ class RideProvider extends ChangeNotifier {
       Duration(seconds: 2 * _trackingReconnectAttempts),
       () {
         if (_disposed || isRideTerminal) return;
-        unawaited(() async {
-          final token = await _api.liveToken();
-          if (token == null || token.isEmpty) return;
-          _connectVehicleTracking();
-        }());
+        _trackingReconnectTimer = null;
+        _connectVehicleTracking();
       },
     );
   }
@@ -1514,23 +1583,7 @@ class RideProvider extends ChangeNotifier {
       _vehicleFallbackTimer = null;
       return;
     }
-    final rideId = _currentRideId;
-    if (rideId == null || _isFetchingVehicle) return;
-    _isFetchingVehicle = true;
-    try {
-      final response = await _api.getJson('/rides/$rideId/vehicle');
-      if (response is Map<String, dynamic>) {
-        final vehicle = AssignedVehicle.fromJson(response);
-        if (vehicle.id != -1) {
-          _assignedVehicle = vehicle;
-          notifyListeners();
-        }
-      }
-    } catch (_) {
-      // Background refresh; the next tick retries.
-    } finally {
-      _isFetchingVehicle = false;
-    }
+    await _fetchAssignedVehicle();
   }
 
   /// Test seam for the post-exhaustion REST position poll.
@@ -1552,15 +1605,23 @@ class RideProvider extends ChangeNotifier {
     _trackingChannel = null;
   }
 
-  void _stopVehicleTracking({bool keepAttempts = false}) {
+  void _clearAssignment() {
+    _assignedVehicle = null;
+    _vehicleAssignmentTimedOut = false;
+    _resetSharedRoute();
+    _stopVehicleTracking();
+  }
+
+  void _stopVehicleTracking() {
+    _trackingRevision++;
     _vehiclePollTimer?.cancel();
     _vehiclePollTimer = null;
     _vehicleFallbackTimer?.cancel();
     _vehicleFallbackTimer = null;
-    if (!keepAttempts) _vehiclePollAttempts = 0;
+    _vehiclePollAttempts = 0;
     _isFetchingVehicle = false;
     _teardownTrackingChannel();
-    if (!keepAttempts) _trackingReconnectAttempts = 0;
+    _trackingReconnectAttempts = 0;
   }
 
   @override

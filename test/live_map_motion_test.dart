@@ -66,6 +66,21 @@ VehicleAnimation _walk(List<GeoPoint> path, {String key = 'k1'}) =>
     );
 
 void main() {
+  testWidgets('replacement removes the previous GPS marker mid-glide', (tester) async {
+    await _pumpMap(tester, vehicles: const [
+      MapVehicle(id: 'old', lat: 12.97, lng: 77.59),
+    ]);
+    await _pumpMap(tester, vehicles: const [
+      MapVehicle(id: 'old', lat: 12.98, lng: 77.59),
+    ]);
+    await tester.pump(const Duration(milliseconds: 50));
+    await _pumpMap(tester, vehicles: const [
+      MapVehicle(id: 'new', lat: 12.99, lng: 77.61),
+    ]);
+    final layer = tester.widgetList<MarkerLayer>(find.byType(MarkerLayer)).last;
+    expect(layer.markers.single.point.latitude, closeTo(12.99, 1e-6));
+  });
+
   testWidgets('driver overview fits stop-only plans and preserves manual pans', (
     tester,
   ) async {

@@ -4,6 +4,7 @@
 
 import 'package:fake_async/fake_async.dart';
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -12,10 +13,19 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:finalyr_app/providers/auth_provider.dart';
+import 'package:finalyr_app/models/user.dart';
 import 'package:finalyr_app/providers/driver_provider.dart';
 import 'package:finalyr_app/services/api_client.dart';
 import 'package:finalyr_app/services/driver_service.dart';
 import 'package:finalyr_app/screens/driver/driver_console_screen.dart';
+
+class _DriverAuth extends Fake implements AuthProvider {
+  @override
+  AppUser? currentUser = const AppUser(
+    id: 12, name: 'Test', email: 'test@example.test', phone: '',
+    role: 'driver', driverStatus: 'active',
+  );
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -38,9 +48,55 @@ void main() {
   int presenceBeats() =>
       calls.where((c) => c == 'POST /auth/driver/presence').length;
 
+  test('switching accounts clears the board and rejects delayed loads', () async {
+    final gate = Completer<void>();
+    final auth = _DriverAuth();
+    final delayed = MockClient((request) async {
+      await gate.future;
+      return http.Response(request.url.path == '/vehicle/'
+          ? '[{"id":7,"driver_user_id":12,"license_plate":"OLD"}]'
+          : '[]', 200);
+    });
+    final provider = DriverProvider(auth, service: DriverService.withClient(
+      ApiClient.withHttpClient(delayed, baseUrl: 'http://test.local'),
+    ));
+    addTearDown(provider.dispose);
+    provider.debugSetBoard([], vehicle: const DriverVehicle(
+      id: 7, licensePlate: 'OLD', capacity: 3, status: 'active',
+    ));
+    final load = provider.load();
+    auth.currentUser = null;
+    provider.refreshAuth(auth);
+    expect(provider.myVehicle, isNull);
+    gate.complete();
+    await load;
+    expect(provider.vehicles, isEmpty);
+    expect(provider.isLoaded, isFalse);
+    expect(provider.isLoading, isFalse);
+  });
+
   test('presence hits POST /auth/driver/presence', () async {
     await service.sendPresence();
     expect(calls, ['POST /auth/driver/presence']);
+  });
+
+  test('duty intent stays independent of idle vehicle status', () async {
+    final requests = <Map<String, dynamic>>[];
+    final client = MockClient((request) async {
+      requests.add(jsonDecode(request.body) as Map<String, dynamic>);
+      return http.Response('{}', 200);
+    });
+    final provider = DriverProvider(_DriverAuth(), service: DriverService.withClient(
+      ApiClient.withHttpClient(client, baseUrl: 'http://test.local'),
+    ));
+    addTearDown(provider.dispose);
+    provider.debugSetBoard([], vehicle: DriverVehicle.fromJson({
+      'id': 9, 'license_plate': 'TEST', 'status': 'idle', 'on_duty': true,
+    }));
+    expect(provider.myVehicle?.onDuty, isTrue);
+    expect(await provider.setDuty(false), isTrue);
+    expect(requests.single['on_duty'], isFalse);
+    expect(provider.myVehicle?.onDuty, isFalse);
   });
 
   testWidgets('closing the console safely stops its polling', (tester) async {

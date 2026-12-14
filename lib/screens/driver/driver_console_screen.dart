@@ -76,7 +76,7 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
     final provider = context.read<DriverProvider>();
     final vehicle = provider.myVehicle;
     if (vehicle == null) return;
-    final goingOnDuty = vehicle.status != 'active';
+    final goingOnDuty = !vehicle.onDuty;
     final ok = await provider.setDuty(goingOnDuty);
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -220,7 +220,7 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
       (a) => a.currentUser?.firstName,
     );
     final vehicle = provider.myVehicle;
-    final onDuty = vehicle?.status == 'active';
+    final onDuty = vehicle?.onDuty == true;
 
     final activeRides = provider.normalActiveRides;
     final pendingRides = provider.normalPendingRides;
@@ -503,7 +503,7 @@ class _DriverConsoleScreenState extends State<DriverConsoleScreen> {
                   _DriverRideCard(
                     ride: ride,
                     busy: provider.isBusy,
-                    onAccept: ride.status == 'pending' || ride.status == 'clustered'
+                    onAccept: onDuty && (ride.status == 'pending' || ride.status == 'clustered')
                         ? () => _accept(ride)
                         : null,
                     onAdvance: _nextStatus(ride.status) == null

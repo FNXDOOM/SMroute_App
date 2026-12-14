@@ -146,26 +146,31 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _requestRide() async {
+  Future<void> _resolveDestination() async {
     final provider = context.read<RideProvider>();
     _destFocus.unfocus();
-
-    if (provider.destinationPoint == null) {
-      final text = _destController.text.trim();
-      if (text.isEmpty) {
-        _snack('Enter a destination', isError: true);
-        return;
-      }
-      final place = await provider.searchPlace(text);
-      if (!mounted) return;
-      if (place == null) {
-        _snack('Could not find "$text". Try a nearby landmark.', isError: true);
-        return;
-      }
-      provider.setDestinationPoint(place);
-      _destController.text = place.label;
+    final text = _destController.text.trim();
+    if (provider.isBooking || provider.destinationPoint != null || text.isEmpty) {
+      return;
     }
+    final place = await provider.searchPlace(text);
+    if (!mounted || provider.isBooking || _destController.text.trim() != text) return;
+    if (place == null) {
+      _snack('Could not find "$text". Try a nearby landmark.', isError: true);
+      return;
+    }
+    _chooseDestination(place);
+  }
 
+  Future<void> _requestRide() async {
+    final provider = context.read<RideProvider>();
+    if (provider.isBooking || provider.hasActiveRide) return;
+    _destFocus.unfocus();
+    if (!provider.pickupConfirmed) {
+      await _openPicker('pickup');
+      return;
+    }
+    // The provider guards submission before the first asynchronous lookup.
     final ok = await provider.confirmBooking();
     if (!mounted) return;
     if (ok) {
@@ -377,7 +382,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           onPickPickup: () => _openPicker('pickup'),
                           onPickDestination: () => _openPicker('destination'),
                           onDestinationChanged: _onDestinationChanged,
-                          onDestinationSubmitted: _requestRide,
+                          onDestinationSubmitted: _resolveDestination,
                           onClearDestination: () {
                             _destController.clear();
                             context.read<RideProvider>().setDestination('');
@@ -473,7 +478,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           const SizedBox(height: AppSpacing.sm),
                         ],
                         AppButton(
-                          label: provider.selectedOption == null
+                          label: !provider.pickupConfirmed
+                              ? 'Choose pickup'
+                              : provider.selectedOption == null
                               ? 'Request ride'
                               : 'Request ${provider.selectedOption!.name}',
                           icon: AppIcons.route,

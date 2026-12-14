@@ -262,16 +262,13 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
       motion.retargetTo(target);
     }
 
-    // Retire markers that are gone — never the walked one, which the ride
-    // animation owns rather than `vehicles`, and never one still moving, so a
-    // car that was withdrawn mid-glide runs its motion out instead of being
-    // deleted by an unrelated rebuild. It is collected on the next update
-    // after it settles.
+    // Withdrawn GPS markers must leave immediately on reassignment, even
+    // mid-glide. Only a separately owned path animation may finish its walk.
+    _vehicleLabels.removeWhere((id, _) => !present.contains(id));
     _motions.removeWhere(
       (id, motion) =>
-          !present.contains(id) &&
-          id != _walkVehicleId &&
-          !motion.isAnimating,
+          !present.contains(id) && id != _walkVehicleId &&
+          !(motion.finishOnly && motion.isAnimating && present.isEmpty),
     );
   }
 
@@ -305,7 +302,7 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
       final walking = _walkVehicleId;
       if (walking != null) {
         final motion = _motions[walking];
-        if (motion != null && motion.walking) {
+        if (motion != null && motion.walking && widget.vehicles.isEmpty) {
           motion.finishOnly = true;
         } else {
           _motions.remove(walking);

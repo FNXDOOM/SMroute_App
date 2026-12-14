@@ -117,7 +117,7 @@ class _CarpoolRunScreenState extends State<CarpoolRunScreen> {
                     label: 'Accept run',
                     icon: AppIcons.checkCircle,
                     loading: provider.isBusy,
-                    onPressed: provider.isBusy
+                    onPressed: provider.isBusy || provider.myVehicle?.onDuty != true
                         ? null
                         : () => _run(
                             provider.acceptCarpoolRun,

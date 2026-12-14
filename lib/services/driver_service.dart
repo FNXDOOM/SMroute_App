@@ -11,6 +11,7 @@ class DriverVehicle {
   final String licensePlate;
   final int capacity;
   final String status;
+  final bool onDuty;
   final int? driverUserId;
   final double? lat;
   final double? lng;
@@ -24,20 +25,22 @@ class DriverVehicle {
     required this.licensePlate,
     required this.capacity,
     required this.status,
+    bool? onDuty,
     this.driverUserId,
     this.lat,
     this.lng,
     this.assignedRouteId,
-  });
+  }) : onDuty = onDuty ?? status == 'active';
 
   /// Same vehicle with a new duty status and/or position — keeps every other
   /// field, including the pooled route the optimizer assigned to it.
-  DriverVehicle copyWith({String? status, double? lat, double? lng}) =>
+  DriverVehicle copyWith({String? status, bool? onDuty, double? lat, double? lng}) =>
       DriverVehicle(
         id: id,
         licensePlate: licensePlate,
         capacity: capacity,
         status: status ?? this.status,
+        onDuty: onDuty ?? this.onDuty,
         driverUserId: driverUserId,
         lat: lat ?? this.lat,
         lng: lng ?? this.lng,
@@ -63,6 +66,7 @@ class DriverVehicle {
       licensePlate: (json['license_plate'] ?? '').toString(),
       capacity: _parseInt(json['capacity']) ?? 4,
       status: (json['status'] ?? 'idle').toString(),
+      onDuty: json['on_duty'] as bool?,
       driverUserId: _parseInt(json['driver_user_id']),
       lat: _parseDouble(json['lat']),
       lng: _parseDouble(json['lng']),
@@ -147,10 +151,13 @@ class DriverService {
         const [];
   }
 
-  Future<void> setVehicleStatus(int vehicleId, String status) async {
+  Future<void> setVehicleStatus(int vehicleId, String status, {bool? onDuty}) async {
     await _api.patchJson(
       '/vehicle/$vehicleId',
-      body: <String, dynamic>{'status': status},
+      body: <String, dynamic>{
+        'status': status,
+        'on_duty': ?onDuty,
+      },
     );
   }
 

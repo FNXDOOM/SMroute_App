@@ -25,15 +25,45 @@ import '../services/geocoding_service.dart';
 ///
 /// Rides and vehicle state always come from the backend; nothing is simulated.
 class DriverProvider extends ChangeNotifier {
-  DriverProvider(this._auth, {DriverService? service})
-    : _service = service ?? DriverService.instance;
+  DriverProvider(AuthProvider auth, {DriverService? service})
+    : _auth = auth,
+      _identity = _identityOf(auth),
+      _service = service ?? DriverService.instance;
 
   AuthProvider _auth;
 
-  /// Re-points the provider at the current AuthProvider instance after a
-  /// login/logout (the proxy provider supplies the newest one).
-  // ignore: use_setters_to_change_properties
-  void refreshAuth(AuthProvider auth) => _auth = auth;
+  String? _identity;
+  int _session = 0;
+
+  static String? _identityOf(AuthProvider auth) {
+    final user = auth.currentUser;
+    return user == null ? null : '${user.id ?? user.email}:${user.canDrive}';
+  }
+
+  // The proxy often passes the same mutable AuthProvider after logout.
+  void refreshAuth(AuthProvider auth) {
+    _auth = auth;
+    final next = _identityOf(auth);
+    if (next == _identity) return;
+    _identity = next;
+    clearForLogout();
+  }
+
+  void clearForLogout() {
+    _session++;
+    stopBoardPolling();
+    _vehicles = [];
+    _board = [];
+    _myVehicle = null;
+    _lastLocationUpdatedAt = null;
+    _error = null;
+    _isLoaded = _isLoading = _isBusy = false;
+    _isRefreshingBoard = _isFetchingRoute = _isUpdatingLocation = false;
+    _resetAssignedRoute();
+    notifyListeners();
+  }
+
+  bool _current(int session) => !_disposed && session == _session;
   final DriverService _service;
   final CarpoolService _carpool = CarpoolService.instance;
 
@@ -316,29 +346,36 @@ class DriverProvider extends ChangeNotifier {
   /// be re-read (the action changes route metadata, which the cached plan would
   /// otherwise hide until the assignment itself changed).
   Future<bool> _runCarpoolAction(Future<void> Function() action) async {
+    final session = _session;
     if (_isBusy) return false;
     _isBusy = true;
     notifyListeners();
     try {
       await action();
+      if (!_current(session)) return false;
       _routeKey = null; // force `_ensureAssignedRoute` to re-fetch
       await _refreshBoard(silent: true);
-      return true;
+      return _current(session);
     } catch (error) {
+      if (!_current(session)) return false;
       _error = error is ApiException
           ? error.message
           : 'Could not update the carpool run.';
       return false;
     } finally {
-      _isBusy = false;
-      notifyListeners();
+      if (_current(session)) {
+        _isBusy = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Driver accepts the assigned carpool run (closes it to new riders).
   Future<bool> acceptCarpoolRun() {
     final routeId = _carpoolRouteId;
-    if (routeId == null) return Future.value(false);
+    if (routeId == null || _myVehicle?.onDuty != true) {
+      return Future.value(false);
+    }
     return _runCarpoolAction(() => _carpool.acceptRoute(routeId));
   }
 
@@ -390,6 +427,7 @@ class DriverProvider extends ChangeNotifier {
   void Function(RideRequestRecord ride)? onNewPendingRide;
 
   Future<void> load() async {
+    final session = _session;
     final generation = _pollGeneration;
     _isLoading = true;
     _error = null;
@@ -401,18 +439,22 @@ class DriverProvider extends ChangeNotifier {
         _service.listVehicles(),
         _service.fetchBoard(),
       ]);
+      if (!_current(session) || generation != _pollGeneration) return;
       _board = results[1] as List<RideRequestRecord>;
       _isLoaded = true;
       _applyVehicles(results[0] as List<DriverVehicle>);
 
       await _ensureAssignedRoute();
     } catch (error) {
+      if (!_current(session)) return;
       _error = error is ApiException
           ? error.message
           : 'Unable to load the dispatch board.';
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (_current(session)) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
     // First load succeeded or failed either way — start the cadence the
     // website uses so incoming requests show up unprompted.
@@ -472,6 +514,7 @@ class DriverProvider extends ChangeNotifier {
   /// next poll retries — the dispatch job may not have finished writing the
   /// route when the vehicle row first shows its id.
   Future<void> _ensureAssignedRoute() async {
+    final session = _session;
     final routeId = _myVehicle?.assignedRouteId;
     if (routeId == null || routeId.isEmpty) {
       if (_assignedRoute != null || _routeKey != null) {
@@ -486,7 +529,7 @@ class DriverProvider extends ChangeNotifier {
     final vehicleId = _myVehicle?.id;
     try {
       final plan = await _service.fetchRoutePlan(routeId);
-      if (_disposed ||
+      if (!_current(session) ||
           _myVehicle?.id != vehicleId ||
           _myVehicle?.assignedRouteId != routeId) {
         return;
@@ -503,40 +546,52 @@ class DriverProvider extends ChangeNotifier {
       }
       notifyListeners();
     } finally {
-      _isFetchingRoute = false;
+      if (_current(session)) _isFetchingRoute = false;
     }
   }
 
   /// Go on duty (active) / off duty (idle) — site `toggleDuty`.
   Future<bool> setDuty(bool onDuty) async {
+    final session = _session;
     final vehicle = _myVehicle;
     if (vehicle == null || _isBusy) return false;
     _isBusy = true;
     notifyListeners();
     try {
       final status = onDuty ? 'active' : 'idle';
-      await _service.setVehicleStatus(vehicle.id, status);
-      _myVehicle = vehicle.copyWith(status: status);
+      await _service.setVehicleStatus(vehicle.id, status, onDuty: onDuty);
+      if (!_current(session)) return false;
+      if (_myVehicle?.id == vehicle.id) {
+        _myVehicle = _myVehicle!.copyWith(status: status, onDuty: onDuty);
+      }
       _vehicles = [
         for (final v in _vehicles)
-          if (v.id == vehicle.id) v.copyWith(status: status) else v,
+          if (v.id == vehicle.id) v.copyWith(status: status, onDuty: onDuty) else v,
       ];
+      if (!onDuty) {
+        _board = _board.where((ride) =>
+            ride.status != 'pending' && ride.status != 'clustered').toList();
+      }
       return true;
     } catch (error) {
+      if (!_current(session)) return false;
       _error = error is ApiException
           ? error.message
           : 'Could not update duty status.';
       notifyListeners();
       return false;
     } finally {
-      _isBusy = false;
-      notifyListeners();
+      if (_current(session)) {
+        _isBusy = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Pushes the real device GPS fix to the backend so passengers see this
   /// vehicle move on their maps (site `updateLocation`).
   Future<bool> pushMyLocation() async {
+    final session = _session;
     final vehicle = _myVehicle;
     if (vehicle == null) {
       _error = 'Select a vehicle first to share your position.';
@@ -549,8 +604,10 @@ class DriverProvider extends ChangeNotifier {
     notifyListeners();
     try {
       LocationPermission permission = await Geolocator.checkPermission();
+      if (!_current(session)) return false;
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
+        if (!_current(session)) return false;
       }
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
@@ -562,31 +619,37 @@ class DriverProvider extends ChangeNotifier {
           accuracy: LocationAccuracy.high,
         ),
       );
+      if (!_current(session) || _myVehicle?.id != vehicle.id) return false;
       await _service.pushLocation(
         vehicleId: vehicle.id,
         position: GeoPoint(position.latitude, position.longitude),
       );
-      _myVehicle = vehicle.copyWith(
+      if (!_current(session) || _myVehicle?.id != vehicle.id) return false;
+      _myVehicle = _myVehicle!.copyWith(
         lat: position.latitude,
         lng: position.longitude,
       );
       _lastLocationUpdatedAt = DateTime.now();
       return true;
     } catch (error) {
+      if (!_current(session)) return false;
       _error = error is ApiException
           ? error.message
           : 'Could not get a GPS fix.';
       return false;
     } finally {
-      _isUpdatingLocation = false;
-      notifyListeners();
+      if (_current(session)) {
+        _isUpdatingLocation = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Accept a pending ride (site: assign → vehicle active, ride assigned).
   Future<bool> acceptRide(RideRequestRecord ride) async {
+    final session = _session;
     final vehicle = _myVehicle;
-    if (vehicle == null || _isBusy) return false;
+    if (vehicle == null || !vehicle.onDuty || _isBusy) return false;
     _isBusy = true;
     notifyListeners();
     try {
@@ -595,19 +658,24 @@ class DriverProvider extends ChangeNotifier {
         status: 'assigned',
         vehicleId: vehicle.id,
       );
+      if (!_current(session)) return false;
       await _refreshBoard(silent: true);
-      return true;
+      return _current(session);
     } catch (error) {
+      if (!_current(session)) return false;
       _error = error is ApiException ? error.message : 'Could not accept ride.';
       return false;
     } finally {
-      _isBusy = false;
-      notifyListeners();
+      if (_current(session)) {
+        _isBusy = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Advances an active ride: assigned → arriving → in_progress → completed.
   Future<bool> advanceRide(RideRequestRecord ride, String nextStatus) async {
+    final session = _session;
     if (_isBusy) return false;
     _isBusy = true;
     notifyListeners();
@@ -617,32 +685,41 @@ class DriverProvider extends ChangeNotifier {
         status: nextStatus,
         vehicleId: _myVehicle?.id,
       );
+      if (!_current(session)) return false;
       await _refreshBoard(silent: true);
-      return true;
+      return _current(session);
     } catch (error) {
+      if (!_current(session)) return false;
       _error = error is ApiException
           ? error.message
           : 'Could not update the ride.';
       return false;
     } finally {
-      _isBusy = false;
-      notifyListeners();
+      if (_current(session)) {
+        _isBusy = false;
+        notifyListeners();
+      }
     }
   }
 
   Future<void> _refreshBoard({bool silent = true}) async {
+    final session = _session;
     try {
       final previousPending = _board
           .where((r) => r.status == 'pending')
           .map((r) => r.id)
           .toSet();
-      _board = await _service.fetchBoard();
+      final board = await _service.fetchBoard();
+      if (!_current(session)) return;
+      _board = board;
       // The optimizer writes the route id onto the vehicle row out of band, so
       // the same tick has to re-read it — otherwise the console would only ever
       // see a pooled route the driver explicitly refreshed for.
       await _refreshVehicles();
+      if (!_current(session)) return;
       await _ensureAssignedRoute();
-      if (onNewPendingRide != null) {
+      if (!_current(session)) return;
+      if (_myVehicle?.onDuty == true && onNewPendingRide != null) {
         for (final ride in _board) {
           if (ride.status == 'pending' && !previousPending.contains(ride.id)) {
             onNewPendingRide!(ride);
@@ -658,20 +735,23 @@ class DriverProvider extends ChangeNotifier {
   /// Best effort: the board still refreshes when the vehicle list fails, and
   /// the next tick retries.
   Future<void> _refreshVehicles() async {
+    final session = _session;
     try {
-      _applyVehicles(await _service.listVehicles());
+      final vehicles = await _service.listVehicles();
+      if (_current(session)) _applyVehicles(vehicles);
     } catch (_) {
       // Ignored — see above.
     }
   }
 
   void _startBoardPolling() {
+    final session = _session;
     _boardPollTimer?.cancel();
     _boardPollTimer = Timer.periodic(_boardPollInterval, (_) async {
       if (_isRefreshingBoard) return;
       _isRefreshingBoard = true;
       await _refreshBoard(silent: true);
-      _isRefreshingBoard = false;
+      if (_current(session)) _isRefreshingBoard = false;
     });
     _rideLocationTimer?.cancel();
     _rideLocationTimer = Timer.periodic(const Duration(seconds: 8), (_) async {
@@ -693,7 +773,7 @@ class DriverProvider extends ChangeNotifier {
         return;
       }
       final permission = await Geolocator.checkPermission();
-      if (_disposed || (permission != LocationPermission.whileInUse &&
+      if (!_current(session) || (permission != LocationPermission.whileInUse &&
           permission != LocationPermission.always)) {
         return;
       }
