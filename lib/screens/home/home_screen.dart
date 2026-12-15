@@ -293,7 +293,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     destination: destPoint,
                     route: provider.routeNeedsReoptimization
                         ? const []
-                        : provider.routeEstimate?.geometry ?? const [],
+                        : provider.sharedRoute?.navigationGeometry ??
+                            provider.routeEstimate?.geometry ?? const [],
                     routeSegments: provider.sharedRoute?.navigationLegPoints,
                     segmentsMode:
                         provider.routeDisplay == RouteDisplayMode.segments,

@@ -66,6 +66,42 @@ VehicleAnimation _walk(List<GeoPoint> path, {String key = 'k1'}) =>
     );
 
 void main() {
+  testWidgets('pooled marker resumes, waits at the second pickup, then departs',
+      (tester) async {
+    const leg = VehicleAnimation(
+      vehicleId: 'pool-10',
+      key: 'to-second',
+      path: [_approachStart, _closerStart],
+      duration: Duration(seconds: 4),
+      elapsed: Duration(seconds: 2),
+      stopSequence: 1,
+    );
+    await _pumpMap(tester, animation: leg);
+    await tester.pump();
+    expect(distanceMeters(_rendered(tester), leg.positionAt(.5)!.position), lessThan(1));
+    await tester.pump(const Duration(seconds: 10));
+    expect(distanceMeters(_rendered(tester), _closerStart), lessThan(1));
+    await _pumpMap(tester, animation: const VehicleAnimation(
+      vehicleId: 'pool-10',
+      key: 'waiting',
+      path: [_closerStart],
+      duration: Duration.zero,
+      stopSequence: 1,
+    ));
+    await tester.pump(const Duration(minutes: 1));
+    expect(distanceMeters(_rendered(tester), _closerStart), lessThan(1));
+    await _pumpMap(tester, animation: const VehicleAnimation(
+      vehicleId: 'pool-10',
+      key: 'to-drop',
+      path: [_closerStart, _pickup],
+      duration: Duration(seconds: 4),
+      stopSequence: 2,
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 6));
+    expect(distanceMeters(_rendered(tester), _pickup), lessThan(1));
+  });
+
   testWidgets('replacement removes the previous GPS marker mid-glide', (tester) async {
     await _pumpMap(tester, vehicles: const [
       MapVehicle(id: 'old', lat: 12.97, lng: 77.59),

@@ -172,12 +172,13 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
 
     final pickup = GeoPoint(ride.pickupLat, ride.pickupLng);
     final destination = GeoPoint(ride.destLat, ride.destLng);
-    final route = _route?.geometry ?? const <GeoPoint>[];
+    final route = provider.sharedRoute?.navigationGeometry ??
+        _route?.geometry ?? const <GeoPoint>[];
     final vehicle = provider.trackableVehicle;
     final vehicleLat = vehicle?.lat;
     final vehicleLng = vehicle?.lng;
     final hasVehicle = vehicleLat != null && vehicleLng != null;
-    final following = status == 'in_progress';
+    final following = provider.isInTransit;
     const sheetFraction = 0.54;
 
     return Scaffold(
@@ -387,6 +388,14 @@ class _RideConfirmScreenState extends State<RideConfirmScreen> {
                         value:
                             '${vehicleLat.toStringAsFixed(4)}, '
                             '${vehicleLng.toStringAsFixed(4)}',
+                      ),
+                    ] else if (provider.vehicleAnimation?.stopSequence != null) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      InfoRow(
+                        icon: AppIcons.locate,
+                        label: 'Simulated location',
+                        value: provider.vehicleAnimation!.path.length == 1
+                            ? 'At stop' : 'En route',
                       ),
                     ],
 

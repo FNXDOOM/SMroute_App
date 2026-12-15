@@ -1,5 +1,5 @@
 import '../services/geocoding_service.dart';
-import 'vehicle_animation.dart' show distanceMeters;
+import 'vehicle_animation.dart' show VehicleAnimation, distanceMeters;
 
 /// How a route is drawn: the client's own trip line, or the pooled route's legs
 /// one by one. Shared by the passenger map and the driver's route map.
@@ -198,6 +198,7 @@ class SharedRoute {
 
   /// `accepted` | `completed` for a carpool run, else null.
   final String? carpoolRunStatus;
+  final VehicleAnimation? carpoolMotion;
 
   const SharedRoute({
     required this.routeId,
@@ -218,6 +219,7 @@ class SharedRoute {
     this.carpoolStatus,
     this.isCarpoolRun = false,
     this.carpoolRunStatus,
+    this.carpoolMotion,
   });
 
   /// The only case where the map's single-line/segments toggle means anything:
@@ -292,6 +294,28 @@ class SharedRoute {
     return points;
   }
 
+  static VehicleAnimation? _motion(Map<String, dynamic> json, int revision) {
+    final raw = json['carpool_motion'];
+    if (raw is! Map<String, dynamic>) return null;
+    final sequence = _asOptionalInt(raw['to_sequence']);
+    final path = parsePoints(raw['path']);
+    if (sequence == null || path.isEmpty || path.any((p) => !p.isValid)) {
+      return null;
+    }
+    final duration = _asInt(raw['duration_ms']);
+    final elapsed = _asInt(raw['elapsed_ms']);
+    final parked = path.length == 1 || elapsed >= duration;
+    final id = 'pool-${json['vehicle_id']}';
+    return VehicleAnimation(
+      vehicleId: id,
+      key: '$id:${json['route_id']}:$revision:$sequence:$parked',
+      path: parked ? [path.last] : path,
+      duration: Duration(milliseconds: parked ? 0 : duration),
+      elapsed: Duration(milliseconds: parked || elapsed < 0 ? 0 : elapsed),
+      stopSequence: sequence,
+    );
+  }
+
   /// Keep pending-update metadata even without geometry, so callers can warn
   /// rather than silently fall back to navigation along the rider's old line.
   static SharedRoute? fromJson(Map<String, dynamic> json) {
@@ -321,7 +345,10 @@ class SharedRoute {
     final pendingUpdate =
         json['route_status'] == 'needs_reoptimization' &&
         (json['route_id']?.toString().isNotEmpty ?? false);
-    if (geometry.length < 2 && legs.isEmpty && !pendingUpdate) return null;
+    final motion = _motion(json, _asInt(json['route_revision']));
+    if (geometry.length < 2 && legs.isEmpty && !pendingUpdate && motion == null) {
+      return null;
+    }
 
     final myLegIndices = <int>[];
     final rawMyLegs = json['my_leg_indices'];
@@ -338,7 +365,8 @@ class SharedRoute {
       vehicleId: _asInt(json['vehicle_id'], -1),
       provider: (json['provider'] ?? 'unknown').toString(),
       problem: (json['problem'] ?? 'pdp').toString(),
-      geometry: geometry,
+      geometry: geometry.length >= 2 ? geometry : [for (final s in stops) s.point],
+      carpoolMotion: motion,
       legs: legs,
       stops: stops,
       myLegIndices: myLegIndices,
@@ -398,7 +426,11 @@ class SharedRoute {
     final pendingUpdate =
         json['status'] == 'needs_reoptimization' &&
         (json['route_id']?.toString().isNotEmpty ?? false);
-    if (geometry.length < 2 && legs.isEmpty && !pendingUpdate) return null;
+    final motion = _motion(json, _asInt(metadata['route_revision']));
+    if (geometry.length < 2 && legs.isEmpty && !pendingUpdate &&
+        !(metadata['carpool_run'] == true && stops.isNotEmpty)) {
+      return null;
+    }
 
     // A leg is the drive between two consecutive stops, so attribute each one
     // when the router returned them all (the same rule the backend applies).
@@ -426,7 +458,8 @@ class SharedRoute {
       vehicleId: _asInt(json['vehicle_id'], -1),
       provider: (metadata['routing_provider'] ?? 'unknown').toString(),
       problem: (json['problem'] ?? metadata['problem'] ?? 'cvrp').toString(),
-      geometry: geometry,
+      geometry: geometry.length >= 2 ? geometry : [for (final s in stops) s.point],
+      carpoolMotion: motion,
       legs: attributed,
       stops: stops,
       myLegIndices: const [],

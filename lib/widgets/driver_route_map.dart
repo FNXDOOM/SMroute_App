@@ -50,6 +50,10 @@ class _DriverRouteMapState extends State<DriverRouteMap> {
     final car = driver.myVehicle;
     final position = driver.vehiclePoint;
     final route = driver.assignedRoute;
+    final motion = driver.hasCarpoolRun && driver.carpoolAccepted &&
+            !driver.routeNeedsReoptimization && car?.id == route?.vehicleId
+        ? route?.carpoolMotion
+        : null;
     final next = driver.hasCarpoolRun
         ? driver.nextCarpoolStop
         : driver.nextStop;
@@ -92,14 +96,15 @@ class _DriverRouteMapState extends State<DriverRouteMap> {
                   route: route?.navigationGeometry ?? widget.geometry,
                   routeStops: route?.stops ?? const [],
                   routeSegments: route?.navigationLegPoints,
-                  nextStopSequence: next?.stop.sequence,
+                  nextStopSequence: motion?.stopSequence ?? next?.stop.sequence,
+                  vehicleAnimation: motion,
                   segmentsMode:
                       driver.routeDisplay == RouteDisplayMode.segments,
                   onToggleSegments: driver.hasSegmentedRoute
                       ? driver.toggleRouteDisplay
                       : null,
                   vehicles: [
-                    if (car != null && position != null && position.isValid)
+                    if (motion == null && car != null && position != null && position.isValid)
                       MapVehicle(
                         id: '${car.id}',
                         lat: position.lat,
@@ -151,7 +156,7 @@ class _DriverRouteMapState extends State<DriverRouteMap> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    widget.title,
+                                    motion == null ? widget.title : '${widget.title} · Simulation',
                                     style: AppType.label,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,

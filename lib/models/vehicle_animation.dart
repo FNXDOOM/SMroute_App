@@ -30,6 +30,8 @@ class VehicleAnimation {
     required this.path,
     required this.duration,
     this.loop = false,
+    this.stopSequence,
+    this.elapsed = Duration.zero,
   });
 
   final String vehicleId;
@@ -43,6 +45,9 @@ class VehicleAnimation {
   final List<GeoPoint> path;
 
   final Duration duration;
+  // Server-timed legs have a hard endpoint. A single point means parked.
+  final int? stopSequence;
+  final Duration elapsed;
 
   /// Repeat the walk forever. The website loops; ride tracking does not — the
   /// car must settle at the pickup and finish at the destination.
@@ -51,8 +56,9 @@ class VehicleAnimation {
   /// The point this walk is heading for (the last usable point).
   GeoPoint? get goal => path.isEmpty ? null : path.last;
 
-  bool get isUsable =>
-      vehicleId.isNotEmpty && path.length >= 2 && duration > Duration.zero;
+  bool get isUsable => vehicleId.isNotEmpty &&
+      ((stopSequence != null && path.length == 1) ||
+          (path.length >= 2 && duration > Duration.zero));
 
   /// Position + heading at normalised progress [t] (clamped to 0..1).
   AnimatedVehicle? positionAt(double t) => samplePath(path, t);

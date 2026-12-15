@@ -410,6 +410,7 @@ class RideProvider extends ChangeNotifier {
   // this is retried on the status tick — not on a timer of its own.
   String? _sharedRouteRideKey;
   SharedRoute? _sharedRoute;
+  String? _liveGpsRouteId;
   RouteDisplayMode _routeDisplay = RouteDisplayMode.single;
   bool _isFetchingSharedRoute = false;
   int _sharedRouteAttempts = 0;
@@ -495,6 +496,7 @@ class RideProvider extends ChangeNotifier {
   }
 
   void _resetSharedRoute() {
+    _liveGpsRouteId = null;
     _sharedRouteRideKey = null;
     _sharedRoute = null;
     _pickupWalkRoute = const [];
@@ -660,7 +662,20 @@ class RideProvider extends ChangeNotifier {
   /// the backend never clears it, and the animation has already left the car at
   /// the destination, so redrawing that stale coordinate would drag it back.
   AssignedVehicle? get trackableVehicle =>
-      isRideTerminal ? null : _assignedVehicle;
+      isRideTerminal || _poolMotion != null ? null : _assignedVehicle;
+
+  // A REST snapshot can contain coordinates from the previous trip. The
+  // server stops providing motion as soon as this run gets GPS. A socket
+  // update takes precedence immediately, even before the next route poll.
+  VehicleAnimation? get _poolMotion {
+    final route = sharedRoute;
+    if (route == null || !route.driverAccepted || route.routeStatus != 'solved' ||
+        _liveGpsRouteId == route.routeId ||
+        (_assignedVehicle != null && _assignedVehicle!.id != route.vehicleId)) {
+      return null;
+    }
+    return route.carpoolMotion;
+  }
 
   /// The moving-vehicle animation for the active ride, derived from the ride
   /// status by [RideVehicleAnimation]. Null when no vehicle should be drawn —
@@ -669,9 +684,12 @@ class RideProvider extends ChangeNotifier {
   /// The backend status stays the single source of truth: this only projects it
   /// onto the map, so there is no second state machine to keep in step.
   VehicleAnimation? get vehicleAnimation {
-    if (routeNeedsReoptimization) return null;
+    if (routeNeedsReoptimization || isRideTerminal) return null;
     final ride = activeRideRecord;
     if (ride == null) return null;
+    if (ride.isShared && (ride.virtualStopId != null || ride.carpoolStatus != null)) {
+      return _poolMotion;
+    }
     return RideVehicleAnimation.forRide(
       status: ride.status,
       pickup: GeoPoint(ride.pickupLat, ride.pickupLng),
@@ -684,7 +702,8 @@ class RideProvider extends ChangeNotifier {
   /// True while the trip itself is under way (pickup → drop-off). This is the
   /// one stage whose camera follows the vehicle, matching the site's
   /// `followCamera`.
-  bool get isInTransit => activeRideRecord?.status == 'in_progress';
+  bool get isInTransit => activeRideRecord?.status == 'in_progress' &&
+      (carpoolStage == null || carpoolStage == CarpoolStage.inTransit);
 
   /// Terminal states stop vehicle polling/tracking; UI can show receipt.
   bool get isRideTerminal =>
@@ -1505,6 +1524,10 @@ class RideProvider extends ChangeNotifier {
             if (match != null) {
               final current = _assignedVehicle;
               if (current == null) return;
+              if (data['type'] == 'vehicle_location_update') {
+                _liveGpsRouteId = match['assigned_route_id']?.toString() ??
+                    _sharedRoute?.routeId;
+              }
               _assignedVehicle = current.copyWithLocation(
                 lat: _parseCoord(match['lat']),
                 lng: _parseCoord(match['lng']),

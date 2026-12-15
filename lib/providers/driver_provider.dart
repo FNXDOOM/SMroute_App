@@ -632,6 +632,7 @@ class DriverProvider extends ChangeNotifier {
         lng: position.longitude,
       );
       _lastLocationUpdatedAt = DateTime.now();
+      if (hasCarpoolRun) await _ensureAssignedRoute();
       return true;
     } catch (error) {
       if (!_current(session)) return false;

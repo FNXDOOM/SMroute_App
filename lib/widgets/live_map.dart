@@ -300,7 +300,8 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
       final walking = _walkVehicleId;
       if (walking != null) {
         final motion = _motions[walking];
-        if (motion != null && motion.walking && widget.vehicles.isEmpty) {
+        if (motion != null && motion.walking && widget.vehicles.isEmpty &&
+            !motion.boundedLeg) {
           motion.finishOnly = true;
         } else {
           _motions.remove(walking);
@@ -317,11 +318,14 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
     final previousGoal = _walkVehicleId == null
         ? null
         : _motions[_walkVehicleId!]?.path?.last;
-    final path = usable.retargetPath(
-      current: _motions[usable.vehicleId]?.rendered,
-      previousGoal: previousGoal,
-    );
-    if (path.length < 2) return;
+    final bounded = usable.stopSequence != null;
+    final path = bounded
+        ? usable.path
+        : usable.retargetPath(
+            current: _motions[usable.vehicleId]?.rendered,
+            previousGoal: previousGoal,
+          );
+    if (!bounded && path.length < 2) return;
 
     // A different vehicle took over (a real one replacing the simulated
     // stand-in) — drop the old marker so two cars can't share the screen.
@@ -335,14 +339,15 @@ class _LiveMapState extends State<LiveMap> with SingleTickerProviderStateMixin {
     );
     motion
       ..clearTween()
-      // `retargetPath` guarantees `path.first` is the rendered position, so
-      // this continues the walk rather than jumping to the authored start.
+      ..boundedLeg = bounded
       ..rendered = path.first
-      ..path = path
-      ..elapsedMs = 0
-      ..durationMs = usable.scaledDuration(path).inMilliseconds.toDouble()
+      ..path = path.length == 1 ? null : path
+      ..elapsedMs = usable.elapsed.inMilliseconds.toDouble()
+      ..durationMs = (bounded ? usable.duration : usable.scaledDuration(path))
+          .inMilliseconds.toDouble()
       ..loop = usable.loop
       ..finishOnly = false;
+    if (bounded) motion.advance(0);
 
     _walkVehicleId = usable.vehicleId;
     _walkKey = usable.key;
@@ -1112,6 +1117,7 @@ class _VehicleMotion {
   /// Set when the ride finished mid-walk: the current path may only run to its
   /// end, and must not restart.
   bool finishOnly = false;
+  bool boundedLeg = false;
 
   bool get _tweening => _tweenFrom != null && _tweenTo != null && _tweenMs > 0;
   bool get walking => path != null && path!.length >= 2 && durationMs > 0;

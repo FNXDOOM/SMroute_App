@@ -51,6 +51,40 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  test('carpool waits for departure and follows only the active pickup leg', () {
+    final provider = RideProvider();
+    addTearDown(provider.dispose);
+    void stage(String stage) {
+      provider.debugSetRides([
+        RideRequestRecord.fromJson({..._ride(), 'carpool_status': stage}),
+      ], currentRideId: 42);
+    }
+
+    stage('boarded');
+    expect(provider.isInTransit, isFalse);
+    expect(provider.vehicleAnimation, isNull);
+    stage('in_transit');
+    expect(provider.vehicleAnimation, isNull, reason: 'No pooled plan yet');
+    final leg = {
+      'to_sequence': 1,
+      'path': [[77.6, 13.0], [77.65, 13.01]],
+      'duration_ms': 18000,
+      'elapsed_ms': 9000,
+    };
+    provider.debugSetSharedRoute(SharedRoute.fromJson({
+      ..._route('solved'), 'carpool_motion': leg,
+    }));
+    final moving = provider.vehicleAnimation!;
+    expect(moving.goal!.lng, 77.65);
+    expect(moving.elapsed.inMilliseconds, 9000);
+    provider.debugSetSharedRoute(SharedRoute.fromJson({
+      ..._route('solved'), 'carpool_motion': {
+        'to_sequence': 1, 'path': [[77.65, 13.01]],
+      },
+    }));
+    expect(provider.vehicleAnimation!.path.single.lng, 77.65);
+  });
+
   test(
     'passenger status poll refreshes a changed route with the same ID',
     () async {
